@@ -3,6 +3,8 @@
   import type { CollectionPoint, Pickup } from './types';
   import Icon, { type IconName } from './Icon.svelte';
   import Jerrycan from './Jerrycan.svelte';
+  import Logo from './Logo.svelte';
+  import MapPin from './MapPin.svelte';
 
   type Page = 'Ringkasan' | 'Setoran' | 'Titik Pengumpulan' | 'Penjemputan' | 'Laporan';
 
@@ -95,15 +97,20 @@
     }
   }
 
+  // Sementara: tautan Google Maps dipasang setelah lokasi tiap titik tersedia.
+  function openMap(name: string) {
+    notify(`Lokasi ${name} di Google Maps segera hadir.`);
+  }
+
   function modal(node: HTMLDialogElement) {
     node.showModal();
   }
 </script>
 
-<svelte:head><title>{active} | Titik Jelantah</title></svelte:head>
+<svelte:head><title>{active} | Jelantara</title></svelte:head>
 
 {#snippet brand()}
-  <div class="brand"><span class="brand-mark">TJ</span><strong>Titik Jelantah</strong></div>
+  <div class="brand"><Logo /><strong>Jelantara</strong></div>
 {/snippet}
 
 {#snippet demoNote()}
@@ -113,8 +120,13 @@
   </div>
 {/snippet}
 
+{#snippet mapButton(name: string)}
+  <button class="map-btn" title="Lihat lokasi" aria-label="Lihat lokasi {name} di Google Maps" onclick={() => openMap(name)}><MapPin /></button>
+{/snippet}
+
 {#snippet pickupRow(p: Pickup)}
   <li class="pickup">
+    {@render mapButton(p.pointName)}
     <div class="row-main"><b>{p.pointName}</b><small>Diajukan {fmtDate(p.date)}</small></div>
     <strong class="volume">{fmt(p.liters)} L</strong>
     <ol class="steps" aria-label="Status: {p.status}">
@@ -236,8 +248,10 @@
           <div class="point-art"><Jerrycan stock={point.stock} label="Jerigen berisi {fmt(point.stock)} liter" /></div>
           <div class="point-body">
             <span class="tag" class:warn={needsPickup(point)}>{needsPickup(point) ? 'Perlu dijemput' : 'Aktif'}</span>
-            <h2>{point.name}</h2>
-            <p>{point.area}, {point.partner}</p>
+            <div class="point-title">
+              <div><h2>{point.name}</h2><p>{point.area}, {point.partner}</p></div>
+              {@render mapButton(point.name)}
+            </div>
             <p class="point-stock">{fmt(point.stock)} <span>liter</span></p>
             {#if hasOpenPickup(point)}
               <button class="btn line" onclick={() => go('Penjemputan')}>Lihat penjemputan</button>
@@ -284,7 +298,7 @@
     </section>
   {/if}
 
-  <footer>{@render demoNote()}<p>© 2026 Titik Jelantah. Prototipe hackathon.</p></footer>
+  <footer>{@render demoNote()}<p>© 2026 Jelantara. Prototipe hackathon.</p></footer>
 </main>
 
 <nav class="bottom-nav" aria-label="Menu utama">

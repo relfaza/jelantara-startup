@@ -1,4 +1,4 @@
-# Titik Jelantah — PWA Prototype
+# Jelantara — PWA Prototype
 
 Prototipe frontend untuk hackathon. Dibangun dengan Svelte, TypeScript, Vite, dan PWA.
 

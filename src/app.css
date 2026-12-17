@@ -33,9 +33,10 @@ dd, .volume, .num, .hero-number, .point-stock { font-variant-numeric: tabular-nu
 
 /* Navigasi */
 .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--side); padding: 28px 16px 24px; display: flex; flex-direction: column; background: var(--deep); color: #fff; overflow-y: auto; }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 18px; letter-spacing: -.01em; }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 23px; line-height: 1; letter-spacing: -.035em; }
+.brand strong { font-weight: 800; }
 .sidebar .brand { padding: 0 10px 32px; }
-.brand-mark { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--oil); color: var(--deep); font-weight: 800; font-size: 16px; }
+.logo { width: 44px; height: 44px; flex: none; }
 .sidebar nav { display: grid; gap: 4px; }
 .sidebar nav button { display: flex; align-items: center; gap: 13px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: #cfe0d6; font-size: 15px; font-weight: 600; text-align: left; }
 .sidebar nav button:hover { background: #ffffff14; color: #fff; }
@@ -121,7 +122,10 @@ th:last-child, td:last-child { padding-right: 0; }
 .point-art { display: grid; place-items: center; padding: 24px 0 18px; background: var(--oil); }
 .point-art .jerrycan { width: 132px; }
 .point-body { flex: 1; display: flex; flex-direction: column; align-items: flex-start; padding: 20px; }
-.point-body h2 { margin-top: 12px; }
+.point-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; width: 100%; margin-top: 12px; }
+.map-btn { width: 46px; height: 46px; display: grid; place-items: center; flex: none; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.map-btn:hover { border-color: var(--green); background: var(--leaf); }
+.map-btn svg { width: 20px; height: 28px; }
 .point-body p { color: var(--muted); font-size: 15px; }
 .point-body .point-stock { margin: auto 0 14px; padding-top: 12px; font-size: 34px; font-weight: 800; line-height: 1.2; letter-spacing: -.03em; color: var(--ink); }
 .point-stock span { font-size: 15px; font-weight: 600; letter-spacing: 0; }
@@ -168,7 +172,7 @@ footer { margin-top: auto; padding-top: 12px; font-size: 14px; color: var(--mute
 @media (max-width: 820px) {
   .sidebar { display: none; }
   .mobile-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: var(--deep); color: #fff; }
-  .mobile-top .brand-mark { width: 36px; height: 36px; font-size: 14px; }
+  .mobile-top .logo { width: 38px; height: 38px; }
   main { margin-left: 0; min-height: calc(100dvh - 60px); padding: 24px 16px calc(96px + env(safe-area-inset-bottom)); gap: 20px; }
   .bottom-nav { position: fixed; inset: auto 0 0; z-index: 10; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #fff; }
   .bottom-nav button { display: grid; justify-items: center; gap: 3px; padding: 6px 0; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: -.02em; }
@@ -205,7 +209,7 @@ footer { margin-top: auto; padding-top: 12px; font-size: 14px; color: var(--mute
 }
 
 @media print {
-  .sidebar, .mobile-top, .bottom-nav, .btn, footer, .toast { display: none !important; }
+  .sidebar, .mobile-top, .bottom-nav, .btn, .map-btn, footer, .toast { display: none !important; }
   main { margin: 0; padding: 0; }
   .panel { border: 0; padding: 0; break-inside: avoid; }
 }

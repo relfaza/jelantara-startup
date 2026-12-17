@@ -1,4 +1,4 @@
-name: Deploy Titik Jelantah to GitHub Pages
+name: Deploy Jelantara to GitHub Pages
 
 on:
   push:
