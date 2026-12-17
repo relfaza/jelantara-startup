@@ -1,6 +1,9 @@
 
 import type { CollectionPoint, Deposit, Pickup } from './types';
 
+/** Stok (liter) saat sebuah titik dianggap perlu dijemput. */
+export const PICKUP_THRESHOLD = 25;
+
 const starterPoints: CollectionPoint[] = [
   {
     id: 1,
@@ -8,7 +11,7 @@ const starterPoints: CollectionPoint[] = [
     area: 'Sleman',
     partner: 'Mitra komunitas',
     stock: 42,
-    status: 'Aktif'
+    status: 'Perlu dijemput'
   },
   {
     id: 2,
@@ -111,7 +114,7 @@ export function addDeposit(
   });
 
   point.stock += input.liters;
-  point.status = point.stock >= 25 ? 'Perlu dijemput' : 'Aktif';
+  point.status = point.stock >= PICKUP_THRESHOLD ? 'Perlu dijemput' : 'Aktif';
 
   persist();
 }
@@ -150,7 +153,7 @@ export function updatePickup(
 
     if (point) {
       point.stock = Math.max(0, point.stock - pickup.liters);
-      point.status = point.stock >= 25 ? 'Perlu dijemput' : 'Aktif';
+      point.status = point.stock >= PICKUP_THRESHOLD ? 'Perlu dijemput' : 'Aktif';
     }
   }
 

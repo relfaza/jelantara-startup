@@ -1,31 +1,71 @@
 <script lang="ts">
-  import { points, deposits, pickups, addDeposit, addPickup, updatePickup, resetDemo } from './store.svelte';
-  import type { CollectionPoint } from './types';
+  import { points, deposits, pickups, addDeposit, addPickup, updatePickup, resetDemo, PICKUP_THRESHOLD } from './store.svelte';
+  import type { CollectionPoint, Pickup } from './types';
+  import Icon, { type IconName } from './Icon.svelte';
+  import Jerrycan from './Jerrycan.svelte';
 
-  let active = $state('Ringkasan');
+  type Page = 'Ringkasan' | 'Setoran' | 'Titik Pengumpulan' | 'Penjemputan' | 'Laporan';
+
+  const nav: { page: Page; short: string; icon: IconName; intro: string }[] = [
+    { page: 'Ringkasan', short: 'Ringkasan', icon: 'home', intro: 'Kondisi minyak jelantah di semua titik komunitas.' },
+    { page: 'Setoran', short: 'Setoran', icon: 'drop', intro: 'Catatan setoran dari rumah tangga dan UMKM.' },
+    { page: 'Titik Pengumpulan', short: 'Titik', icon: 'pin', intro: 'Tempat warga dan UMKM menyetor minyak jelantah.' },
+    { page: 'Penjemputan', short: 'Jemput', icon: 'truck', intro: 'Permintaan pengambilan stok dari titik pengumpulan.' },
+    { page: 'Laporan', short: 'Laporan', icon: 'chart', intro: 'Rekap volume setiap titik, siap dicetak.' }
+  ];
+  const steps: Pickup['status'][] = ['Menunggu', 'Dijadwalkan', 'Selesai'];
+
+  let active = $state<Page>('Ringkasan');
   let showDeposit = $state(false);
-  let showPoint = $state(false);
   let toast = $state('');
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let formError = $state('');
   let contributor = $state('');
-  let liters = $state(1);
+  let liters = $state<number | null>(1);
   let category = $state<'Rumah tangga' | 'UMKM'>('Rumah tangga');
   let selectedPoint = $state(1);
   let search = $state('');
 
-  const nav = ['Ringkasan', 'Setoran', 'Titik Pengumpulan', 'Penjemputan', 'Laporan'];
+  const current = $derived(nav.find(n => n.page === active)!);
   const totalLiters = $derived(points.reduce((sum, p) => sum + p.stock, 0));
   const totalDeposits = $derived(deposits.reduce((sum, d) => sum + d.liters, 0));
-  const activePoints = $derived(points.length);
-  const pendingPickups = $derived(pickups.filter(p => p.status !== 'Selesai').length);
-  const filteredPoints = $derived(points.filter(p => `${p.name} ${p.area}`.toLowerCase().includes(search.toLowerCase())));
+  const openPickups = $derived(pickups.filter(p => p.status !== 'Selesai'));
+  const donePickups = $derived(pickups.filter(p => p.status === 'Selesai').length);
+  const fullPoints = $derived(points.filter(p => p.stock >= PICKUP_THRESHOLD).length);
+  const filteredPoints = $derived(points.filter(p => `${p.name} ${p.area}`.toLowerCase().includes(search.trim().toLowerCase())));
+  const report = $derived(points.map(p => ({
+    ...p,
+    total: deposits.filter(d => d.pointId === p.id).reduce((sum, d) => sum + d.liters, 0)
+  })));
+
+  const fmt = (value: number) => value.toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  const fmtDate = (value: string) =>
+    new Date(`${value}T00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  // Dihitung dari stok juga, agar data lama di browser tetap tampil konsisten.
+  const needsPickup = (p: CollectionPoint) => p.stock >= PICKUP_THRESHOLD || p.status === 'Perlu dijemput';
+  const hasOpenPickup = (p: CollectionPoint) => openPickups.some(x => x.pointId === p.id);
+
+  function go(page: Page) {
+    active = page;
+    window.scrollTo(0, 0);
+  }
 
   function notify(message: string) {
     toast = message;
-    setTimeout(() => toast = '', 2600);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast = '', 2800);
   }
 
-  function saveDeposit() {
-    if (!contributor.trim() || liters <= 0) { notify('Lengkapi nama penyetor dan jumlah liter.'); return; }
+  function openDeposit(pointId?: number) {
+    if (pointId) selectedPoint = pointId;
+    formError = '';
+    showDeposit = true;
+  }
+
+  function saveDeposit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!contributor.trim()) { formError = 'Isi nama penyetor dulu.'; return; }
+    if (!liters || liters <= 0) { formError = 'Jumlah liter harus lebih dari 0.'; return; }
     addDeposit({ pointId: selectedPoint, contributor: contributor.trim(), liters: Number(liters), category });
     contributor = ''; liters = 1; showDeposit = false;
     notify('Setoran berhasil dicatat.');
@@ -33,174 +73,257 @@
 
   function requestPickup(point: CollectionPoint) {
     if (point.stock <= 0) { notify('Stok titik ini masih kosong.'); return; }
-    if (pickups.some(p => p.pointId === point.id && p.status !== 'Selesai')) {
-      notify('Masih ada permintaan penjemputan aktif untuk titik ini.'); return;
-    }
+    if (hasOpenPickup(point)) { notify('Masih ada permintaan penjemputan aktif untuk titik ini.'); return; }
     addPickup(point.id);
     notify('Permintaan penjemputan dibuat.');
   }
 
-  function completePickup(id: number) {
-    updatePickup(id, 'Selesai');
-    notify('Penjemputan ditandai selesai. Stok titik diperbarui.');
+  function advancePickup(pickup: Pickup) {
+    if (pickup.status === 'Menunggu') {
+      updatePickup(pickup.id, 'Dijadwalkan');
+      notify('Penjemputan dijadwalkan.');
+    } else {
+      updatePickup(pickup.id, 'Selesai');
+      notify('Penjemputan selesai. Stok titik diperbarui.');
+    }
   }
 
-  const fmt = (n: number) => new Intl.NumberFormat('id-ID').format(n);
+  function reset() {
+    if (confirm('Kembalikan seluruh data demo ke kondisi awal?')) {
+      resetDemo();
+      notify('Data demo direset.');
+    }
+  }
+
+  function modal(node: HTMLDialogElement) {
+    node.showModal();
+  }
 </script>
 
-<svelte:head>
-  <title>Titik Jelantah | Dashboard</title>
-  <meta name="theme-color" content="#176b4d" />
-</svelte:head>
+<svelte:head><title>{active} | Titik Jelantah</title></svelte:head>
 
-<div class="app-shell">
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-mark">TJ</div>
-      <div><strong>Titik Jelantah</strong><small>Community Collection</small></div>
-    </div>
-    <div class="workspace-label">MENU UTAMA</div>
-    <nav>
-      {#each nav as item}
-        <button class:active={active === item} class="nav-item" onclick={() => active = item}>
-          <span class="nav-icon">
-            {#if item === 'Ringkasan'}⌂{:else if item === 'Setoran'}＋{:else if item === 'Titik Pengumpulan'}⌖{:else if item === 'Penjemputan'}⇄{:else}▤{/if}
-          </span>{item}
-        </button>
+{#snippet brand()}
+  <div class="brand"><span class="brand-mark">TJ</span><strong>Titik Jelantah</strong></div>
+{/snippet}
+
+{#snippet demoNote()}
+  <div class="demo-note">
+    <p><b>Mode demo.</b> Data hanya tersimpan di browser ini dan belum terhubung ke mitra pengumpul.</p>
+    <button onclick={reset}>Reset data demo</button>
+  </div>
+{/snippet}
+
+{#snippet pickupRow(p: Pickup)}
+  <li class="pickup">
+    <div class="row-main"><b>{p.pointName}</b><small>Diajukan {fmtDate(p.date)}</small></div>
+    <strong class="volume">{fmt(p.liters)} L</strong>
+    <ol class="steps" aria-label="Status: {p.status}">
+      {#each steps as step, i}
+        <li class:on={i <= steps.indexOf(p.status)} aria-current={step === p.status ? 'step' : undefined}>{step}</li>
       {/each}
-    </nav>
-    <div class="sidebar-bottom">
-      <div class="demo-note"><span class="dot"></span><div><b>Mode demonstrasi</b><small>Data tersimpan di browser ini</small></div></div>
-      <button class="reset-btn" onclick={() => { if (confirm('Kembalikan seluruh data demo ke kondisi awal?')) { resetDemo(); notify('Data demo direset.'); } }}>Reset data demo</button>
-    </div>
-  </aside>
+    </ol>
+    {#if p.status !== 'Selesai'}
+      <button class="btn line" onclick={() => advancePickup(p)}>{p.status === 'Menunggu' ? 'Jadwalkan' : 'Tandai selesai'}</button>
+    {/if}
+  </li>
+{/snippet}
 
-  <main class="main">
-    <header class="topbar">
-      <div class="mobile-brand"><div class="brand-mark">TJ</div><strong>Titik Jelantah</strong></div>
-      <div class="breadcrumb">Workspace <span>/</span> {active}</div>
-      <div class="top-actions"><span class="demo-pill">● DEMO</span><div class="avatar">TJ</div></div>
-    </header>
+<aside class="sidebar">
+  {@render brand()}
+  <nav aria-label="Menu utama">
+    {#each nav as item}
+      <button aria-current={active === item.page ? 'page' : undefined} onclick={() => go(item.page)}><Icon name={item.icon} />{item.page}</button>
+    {/each}
+  </nav>
+  {@render demoNote()}
+</aside>
 
-    <div class="content">
-      <div class="page-heading">
-        <div><p class="eyebrow">TITIK JELANTAH / WORKSPACE</p><h1>{active}</h1><p class="subheading">Kelola pengumpulan minyak jelantah berbasis komunitas.</p></div>
-        <button class="primary-btn" onclick={() => showDeposit = true}><span>＋</span> Catat Setoran</button>
+<div class="mobile-top">{@render brand()}<span class="tag warn">Demo</span></div>
+
+<main>
+  <header class="page-head">
+    <div><h1>{active}</h1><p>{current.intro}</p></div>
+    <button class="btn" onclick={() => openDeposit()}><Icon name="plus" />Catat setoran</button>
+  </header>
+
+  {#if active === 'Ringkasan'}
+    <section class="hero">
+      <div class="hero-text">
+        <h2>Stok terkumpul</h2>
+        <p class="hero-number">{fmt(totalLiters)} <span>liter</span></p>
+        <p>
+          {#if fullPoints}
+            {fullPoints} dari {points.length} titik sudah mencapai batas jemput {PICKUP_THRESHOLD} liter.
+          {:else}
+            Belum ada titik yang mencapai batas jemput {PICKUP_THRESHOLD} liter.
+          {/if}
+        </p>
+        <button class="btn dark" onclick={() => go('Titik Pengumpulan')}>Lihat semua titik</button>
       </div>
+      <div class="hero-cans">
+        <ul>
+          {#each points as point}
+            <li>
+              <Jerrycan stock={point.stock} label="Stok {point.name}: {fmt(point.stock)} liter" />
+              <strong>{fmt(point.stock)} L</strong><span>{point.name}</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="hint">Garis putus-putus menandai batas jemput {PICKUP_THRESHOLD} liter.</p>
+      </div>
+    </section>
 
-      {#if active === 'Ringkasan'}
-        <section class="welcome">
-          <div><span class="welcome-tag">PANEL OPERASIONAL</span><h2>Halo, Tim Titik Jelantah 👋</h2><p>Pantau setoran, stok titik komunitas, dan permintaan penjemputan dalam satu tempat.</p></div>
-          <div class="welcome-art">♻</div>
-        </section>
-        <section class="stats-grid">
-          <article class="stat-card"><div class="stat-top"><span>Total stok terkumpul</span><span class="stat-icon green">♧</span></div><strong>{fmt(totalLiters)} <small>Liter</small></strong><p>Stok di seluruh titik pengumpulan</p></article>
-          <article class="stat-card"><div class="stat-top"><span>Total setoran tercatat</span><span class="stat-icon blue">＋</span></div><strong>{fmt(totalDeposits)} <small>Liter</small></strong><p>Akumulasi pencatatan setoran</p></article>
-          <article class="stat-card"><div class="stat-top"><span>Titik pengumpulan</span><span class="stat-icon purple">⌖</span></div><strong>{activePoints} <small>Titik</small></strong><p>Titik demo yang terdaftar</p></article>
-          <article class="stat-card"><div class="stat-top"><span>Penjemputan aktif</span><span class="stat-icon orange">⇄</span></div><strong>{pendingPickups} <small>Permintaan</small></strong><p>Menunggu atau dijadwalkan</p></article>
-        </section>
-        <section class="two-col">
-          <article class="panel">
-            <div class="panel-heading"><div><h3>Stok per titik</h3><p>Pantau volume minyak di setiap titik komunitas.</p></div><button class="text-btn" onclick={() => active = 'Titik Pengumpulan'}>Lihat semua →</button></div>
-            {#each points as point}
-              <div class="stock-row"><div class="point-symbol">⌖</div><div class="stock-info"><b>{point.name}</b><small>{point.area} · {point.partner}</small><div class="progress"><span style={`width:${Math.min(point.stock / 60 * 100, 100)}%`}></span></div></div><div class="stock-value"><b>{point.stock} L</b><small class:warning={point.status === 'Perlu dijemput'}>{point.status}</small></div></div>
+    <dl class="figures">
+      <div><dt>Setoran tercatat</dt><dd>{fmt(totalDeposits)} <span>liter</span></dd></div>
+      <div><dt>Titik pengumpulan</dt><dd>{points.length} <span>titik</span></dd></div>
+      <div><dt>Penjemputan aktif</dt><dd>{openPickups.length} <span>permintaan</span></dd></div>
+    </dl>
+
+    <div class="two-col">
+      <section class="panel">
+        <div class="panel-head"><h2>Penjemputan aktif</h2><button class="link" onclick={() => go('Penjemputan')}>Lihat semua</button></div>
+        {#if openPickups.length}
+          <ul class="rows">{#each openPickups.slice(0, 3) as p (p.id)}{@render pickupRow(p)}{/each}</ul>
+        {:else}
+          <p class="empty">Tidak ada penjemputan yang berjalan. Ajukan dari halaman Titik Pengumpulan.</p>
+        {/if}
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Setoran terbaru</h2><button class="link" onclick={() => go('Setoran')}>Lihat semua</button></div>
+        {#if deposits.length}
+          <ul class="rows">
+            {#each deposits.slice(0, 5) as d (d.id)}
+              <li>
+                <span class="row-icon"><Icon name="drop" /></span>
+                <div class="row-main"><b>{d.contributor}</b><small>{d.pointName}, {d.category}</small></div>
+                <strong class="volume">+{fmt(d.liters)} L</strong>
+              </li>
             {/each}
-          </article>
-          <article class="panel">
-            <div class="panel-heading"><div><h3>Aktivitas terbaru</h3><p>Setoran yang baru dicatat.</p></div><button class="text-btn" onclick={() => active = 'Setoran'}>Lihat semua →</button></div>
-            {#each deposits.slice(0, 5) as deposit}
-              <div class="activity-row"><div class="activity-icon">＋</div><div class="activity-info"><b>{deposit.contributor}</b><small>{deposit.pointName} · {deposit.category}</small></div><strong>+{deposit.liters} L</strong></div>
-            {/each}
-            {#if deposits.length === 0}<p class="empty">Belum ada setoran.</p>{/if}
-          </article>
-        </section>
-        <div class="disclaimer">ⓘ Data pada prototipe ini adalah data demonstrasi dan tersimpan secara lokal di browser. Belum terhubung ke mitra pengumpul atau transaksi nyata.</div>
-      {:else if active === 'Setoran'}
-        <section class="panel">
-          <div class="panel-heading"><div><h3>Riwayat setoran</h3><p>Catatan setoran minyak jelantah dari rumah tangga dan UMKM.</p></div><button class="primary-btn small" onclick={() => showDeposit = true}>＋ Tambah setoran</button></div>
-          <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Penyetor</th><th>Titik pengumpulan</th><th>Kategori</th><th>Volume</th></tr></thead><tbody>
-            {#each deposits as d}<tr><td>{d.date}</td><td><b>{d.contributor}</b></td><td>{d.pointName}</td><td><span class="soft-tag">{d.category}</span></td><td><b>{d.liters} L</b></td></tr>{/each}
-          </tbody></table></div>
-          {#if deposits.length === 0}<p class="empty">Belum ada data setoran.</p>{/if}
-        </section>
-      {:else if active === 'Titik Pengumpulan'}
-        <section class="panel">
-          <div class="panel-heading"><div><h3>Daftar titik komunitas</h3><p>Lokasi dipilih berdasarkan kesiapan mitra dan kelayakan pengumpulan.</p></div><span class="soft-tag">{points.length} titik terdaftar</span></div>
-          <input class="search-input" placeholder="Cari nama titik atau wilayah..." bind:value={search} />
-          <div class="point-grid">
-            {#each filteredPoints as point}
-              <article class="point-card"><div class="point-card-top"><div class="point-symbol large">⌖</div><span class:warning-tag={point.status === 'Perlu dijemput'} class="status-tag">{point.status}</span></div><h3>{point.name}</h3><p>{point.area} · {point.partner}</p><div class="point-stock"><span>Stok saat ini</span><b>{point.stock} Liter</b></div><button class="outline-btn" onclick={() => requestPickup(point)}>Ajukan penjemputan</button></article>
-            {/each}
-          </div>
-        </section>
-      {:else if active === 'Penjemputan'}
-        <section class="panel">
-          <div class="panel-heading"><div><h3>Permintaan penjemputan</h3><p>Kelola konsolidasi stok dari titik pengumpulan.</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>Titik</th><th>Volume diajukan</th><th>Tanggal</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
-            {#each pickups as p}<tr><td><b>{p.pointName}</b></td><td>{p.liters} L</td><td>{p.date}</td><td><span class:done={p.status === 'Selesai'} class:scheduled={p.status === 'Dijadwalkan'} class="status-tag">{p.status}</span></td><td>{#if p.status === 'Menunggu'}<button class="mini-btn" onclick={() => updatePickup(p.id, 'Dijadwalkan')}>Jadwalkan</button>{:else if p.status === 'Dijadwalkan'}<button class="mini-btn" onclick={() => completePickup(p.id)}>Tandai selesai</button>{:else}<span class="muted">Selesai</span>{/if}</td></tr>{/each}
-          </tbody></table></div>
-          {#if pickups.length === 0}<p class="empty">Belum ada permintaan penjemputan.</p>{/if}
-        </section>
-      {:else if active === 'Laporan'}
-        <section class="stats-grid report-stats">
-          <article class="stat-card"><div class="stat-top"><span>Total volume tercatat</span><span class="stat-icon green">♧</span></div><strong>{fmt(totalDeposits)} <small>Liter</small></strong><p>Jumlah seluruh setoran masuk</p></article>
-          <article class="stat-card"><div class="stat-top"><span>Stok tersedia</span><span class="stat-icon blue">▣</span></div><strong>{fmt(totalLiters)} <small>Liter</small></strong><p>Volume yang masih berada di titik</p></article>
-          <article class="stat-card"><div class="stat-top"><span>Penjemputan selesai</span><span class="stat-icon purple">✓</span></div><strong>{pickups.filter(p => p.status === 'Selesai').length} <small>Kali</small></strong><p>Permintaan yang ditandai selesai</p></article>
-        </section>
-        <section class="panel"><div class="panel-heading"><div><h3>Ringkasan konsolidasi</h3><p>Rekap volume per titik pengumpulan.</p></div><button class="outline-btn" onclick={() => window.print()}>Cetak laporan</button></div>
-          <div class="table-wrap"><table><thead><tr><th>Nama titik</th><th>Wilayah</th><th>Total setoran</th><th>Stok saat ini</th></tr></thead><tbody>
-            {#each points as p}<tr><td><b>{p.name}</b></td><td>{p.area}</td><td>{fmt(deposits.filter(d => d.pointId === p.id).reduce((s,d) => s+d.liters,0))} L</td><td><b>{p.stock} L</b></td></tr>{/each}
-          </tbody></table></div>
-        </section>
-      {/if}
+          </ul>
+        {:else}
+          <p class="empty">Belum ada setoran. Catat setoran pertama lewat tombol di atas.</p>
+        {/if}
+      </section>
     </div>
-    <footer>© 2026 Titik Jelantah <span>Prototipe hackathon · Versi demonstrasi</span></footer>
-  </main>
-</div>
+
+  {:else if active === 'Setoran'}
+    <section class="panel">
+      {#if deposits.length}
+        <table>
+          <thead><tr><th>Penyetor</th><th>Tanggal</th><th>Titik pengumpulan</th><th>Kategori</th><th class="num">Volume</th></tr></thead>
+          <tbody>
+            {#each deposits as d (d.id)}
+              <tr>
+                <td><b>{d.contributor}</b></td>
+                <td data-label="Tanggal">{fmtDate(d.date)}</td>
+                <td data-label="Titik">{d.pointName}</td>
+                <td data-label="Kategori"><span class="tag" class:warn={d.category === 'UMKM'}>{d.category}</span></td>
+                <td class="num" data-label="Volume"><b>{fmt(d.liters)} L</b></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {:else}
+        <p class="empty">Belum ada data setoran.</p>
+      {/if}
+    </section>
+
+  {:else if active === 'Titik Pengumpulan'}
+    <label class="search"><Icon name="search" /><input type="search" aria-label="Cari titik" placeholder="Cari nama titik atau wilayah" bind:value={search} /></label>
+    <div class="point-grid">
+      {#each filteredPoints as point (point.id)}
+        <article class="point">
+          <div class="point-art"><Jerrycan stock={point.stock} label="Jerigen berisi {fmt(point.stock)} liter" /></div>
+          <div class="point-body">
+            <span class="tag" class:warn={needsPickup(point)}>{needsPickup(point) ? 'Perlu dijemput' : 'Aktif'}</span>
+            <h2>{point.name}</h2>
+            <p>{point.area}, {point.partner}</p>
+            <p class="point-stock">{fmt(point.stock)} <span>liter</span></p>
+            {#if hasOpenPickup(point)}
+              <button class="btn line" onclick={() => go('Penjemputan')}>Lihat penjemputan</button>
+            {:else}
+              <button class="btn" onclick={() => requestPickup(point)}>Ajukan penjemputan</button>
+            {/if}
+            <button class="btn line" onclick={() => openDeposit(point.id)}>Catat setoran di sini</button>
+          </div>
+        </article>
+      {/each}
+    </div>
+    {#if filteredPoints.length === 0}<p class="empty">Tidak ada titik yang cocok dengan “{search}”.</p>{/if}
+
+  {:else if active === 'Penjemputan'}
+    <section class="panel">
+      {#if pickups.length}
+        <ul class="rows wide">{#each pickups as p (p.id)}{@render pickupRow(p)}{/each}</ul>
+      {:else}
+        <p class="empty">Belum ada permintaan penjemputan.</p>
+      {/if}
+    </section>
+
+  {:else}
+    <dl class="figures filled">
+      <div><dt>Setoran tercatat</dt><dd>{fmt(totalDeposits)} <span>liter</span></dd></div>
+      <div><dt>Stok di titik</dt><dd>{fmt(totalLiters)} <span>liter</span></dd></div>
+      <div><dt>Penjemputan selesai</dt><dd>{donePickups} <span>kali</span></dd></div>
+    </dl>
+    <section class="panel">
+      <div class="panel-head"><h2>Rekap per titik</h2><button class="btn line" onclick={() => window.print()}><Icon name="print" />Cetak laporan</button></div>
+      <table>
+        <thead><tr><th>Nama titik</th><th>Wilayah</th><th class="num">Total setoran</th><th class="num">Stok saat ini</th></tr></thead>
+        <tbody>
+          {#each report as p (p.id)}
+            <tr>
+              <td><b>{p.name}</b></td>
+              <td data-label="Wilayah">{p.area}</td>
+              <td class="num" data-label="Total setoran">{fmt(p.total)} L</td>
+              <td class="num" data-label="Stok saat ini"><b>{fmt(p.stock)} L</b></td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </section>
+  {/if}
+
+  <footer>{@render demoNote()}<p>© 2026 Titik Jelantah. Prototipe hackathon.</p></footer>
+</main>
+
+<nav class="bottom-nav" aria-label="Menu utama">
+  {#each nav as item}
+    <button aria-current={active === item.page ? 'page' : undefined} onclick={() => go(item.page)}><Icon name={item.icon} />{item.short}</button>
+  {/each}
+</nav>
 
 {#if showDeposit}
-  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) showDeposit = false; }}>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deposit-title">
-      <div class="modal-heading">
-        <div>
-          <p class="eyebrow">FORMULIR PENCATATAN</p>
-          <h2 id="deposit-title">Catat setoran baru</h2>
-        </div>
-        <button class="close-btn" onclick={() => showDeposit = false}>×</button>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <dialog use:modal aria-labelledby="deposit-title" onclose={() => showDeposit = false} onclick={(e) => { if (e.target === e.currentTarget) showDeposit = false; }}>
+    <form novalidate onsubmit={saveDeposit}>
+      <div class="panel-head">
+        <h2 id="deposit-title">Catat setoran</h2>
+        <button type="button" class="close" aria-label="Tutup" onclick={() => showDeposit = false}><Icon name="close" /></button>
       </div>
-
-      <label>
-        Nama penyetor
-        <input bind:value={contributor} placeholder="Contoh: Ibu Rina / Warung Berkah" />
+      <fieldset class="choice">
+        <legend>Setoran dari</legend>
+        <label><input type="radio" value="Rumah tangga" bind:group={category} /><span>Rumah tangga</span></label>
+        <label><input type="radio" value="UMKM" bind:group={category} /><span>UMKM</span></label>
+      </fieldset>
+      <label>Nama penyetor
+        <input bind:value={contributor} autocomplete="off" placeholder={category === 'UMKM' ? 'Contoh: Warung Berkah' : 'Contoh: Ibu Rina'} />
       </label>
-
-      <label>
-        Titik pengumpulan
+      <label>Titik pengumpulan
         <select bind:value={selectedPoint}>
-          {#each points as p}
-            <option value={p.id}>{p.name} — {p.area}</option>
-          {/each}
+          {#each points as p}<option value={p.id}>{p.name}, {p.area}</option>{/each}
         </select>
       </label>
-
-      <div class="form-row">
-        <label>
-          Volume (liter)
-          <input type="number" min="0.1" step="0.1" bind:value={liters} />
-        </label>
-        <label>
-          Kategori
-          <select bind:value={category}>
-            <option>Rumah tangga</option>
-            <option>UMKM</option>
-          </select>
-        </label>
+      <label>Volume (liter)
+        <input type="number" inputmode="decimal" min="0.1" step="0.1" bind:value={liters} />
+      </label>
+      {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
+      <div class="form-actions">
+        <button type="button" class="btn line" onclick={() => showDeposit = false}>Batal</button>
+        <button class="btn">Simpan setoran</button>
       </div>
-
-      <div class="modal-actions">
-        <button class="outline-btn" onclick={() => showDeposit = false}>Batal</button>
-        <button class="primary-btn" onclick={saveDeposit}>Simpan setoran</button>
-      </div>
-    </div>
-  </div>
+    </form>
+  </dialog>
 {/if}
+
+<div class="toast" role="status" class:show={toast}>{toast}</div>
