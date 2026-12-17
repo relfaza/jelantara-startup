@@ -3,6 +3,9 @@
 Prototipe frontend untuk hackathon. Dibangun dengan Svelte, TypeScript, Vite, dan PWA.
 
 ## Fitur demo
+- Masuk tanpa kata sandi sebagai rumah tangga, UMKM, atau pengepul.
+- Warga/UMKM: setor minyak dengan foto, lokasi, dan kualitas; riwayat; laporan.
+- Pengepul: terima setoran dari warga, lalu stok titik bertambah otomatis.
 - Dashboard ringkasan volume dan titik.
 - Pencatatan setoran rumah tangga/UMKM.
 - Daftar titik pengumpulan dan stok.

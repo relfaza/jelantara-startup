@@ -1,5 +1,8 @@
 
-import type { CollectionPoint, Deposit, Pickup } from './types';
+import type { CollectionPoint, Deposit, Offer, Pickup, User } from './types';
+
+// Tanggal lokal (bukan UTC), agar setoran pagi hari tidak tercatat sebagai kemarin.
+const today = () => new Date().toLocaleDateString('sv-SE');
 
 /** Stok (liter) saat sebuah titik dianggap perlu dijemput. */
 export const PICKUP_THRESHOLD = 25;
@@ -34,7 +37,7 @@ const starterPoints: CollectionPoint[] = [
 const starterDeposits: Deposit[] = [
   {
     id: 101,
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     pointId: 1,
     pointName: 'Titik Komunitas Melati',
     contributor: 'Warga sekitar',
@@ -43,7 +46,7 @@ const starterDeposits: Deposit[] = [
   },
   {
     id: 102,
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     pointId: 2,
     pointName: 'Warung Berkah',
     contributor: 'Warung Berkah',
@@ -52,12 +55,34 @@ const starterDeposits: Deposit[] = [
   },
   {
     id: 103,
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     pointId: 3,
     pointName: 'Pos Komunitas Sejahtera',
-    contributor: 'Warga sekitar',
+    contributor: 'Ibu Rina',
     liters: 5,
     category: 'Rumah tangga'
+  }
+];
+
+// Koordinat contoh: pusat wilayah, bukan alamat orang sungguhan.
+const starterOffers: Offer[] = [
+  {
+    id: 301, date: today(), contributor: 'Ibu Rina', category: 'Rumah tangga', liters: 3, quality: 'Jernih',
+    method: 'Dijemput', location: { lat: -7.7162, lng: 110.3556 }, address: 'Sleman, rumah pagar hijau',
+    note: 'Sudah disaring, pakai botol 1,5 liter.', status: 'Menunggu'
+  },
+  {
+    id: 302, date: today(), contributor: 'Warung Berkah', category: 'UMKM', liters: 10, quality: 'Keruh',
+    method: 'Dijemput', location: { lat: -7.7606, lng: 110.3998 }, address: 'Depok, samping pasar',
+    note: '', status: 'Dijadwalkan'
+  },
+  {
+    id: 303, date: today(), contributor: 'Ibu Rina', category: 'Rumah tangga', liters: 5, quality: 'Jernih',
+    method: 'Diantar', pointId: 3, address: '', note: '', status: 'Selesai'
+  },
+  {
+    id: 304, date: today(), contributor: 'Warung Berkah', category: 'UMKM', liters: 8, quality: 'Keruh',
+    method: 'Diantar', pointId: 2, address: '', note: '', status: 'Selesai'
   }
 ];
 
@@ -87,13 +112,40 @@ export const pickups = $state<Pickup[]>(
       pointId: 2,
       pointName: 'Warung Berkah',
       liters: 28,
-      date: new Date().toISOString().slice(0, 10),
+      date: today(),
       status: 'Menunggu'
     }
   ])
 );
 
+export const offers = $state<Offer[]>(read('tj-offers', starterOffers));
+
+// Pengguna disimpan per tab, jadi dua tab bisa dipakai sebagai dua pengguna saat demo.
+const savedUser = sessionStorage.getItem('tj-user');
+export const session = $state<{ user: User | null }>({ user: savedUser ? JSON.parse(savedUser) : null });
+
+export function login(user: User) {
+  session.user = user;
+  sessionStorage.setItem('tj-user', JSON.stringify(user));
+}
+
+export function logout() {
+  session.user = null;
+  sessionStorage.removeItem('tj-user');
+}
+
+// Perubahan di tab lain langsung tampil di tab ini.
+window.addEventListener('storage', (event) => {
+  if (!event.newValue) return;
+  const lists: Record<string, unknown[]> = {
+    'tj-points': points, 'tj-deposits': deposits, 'tj-pickups': pickups, 'tj-offers': offers
+  };
+  const list = event.key ? lists[event.key] : undefined;
+  if (list) list.splice(0, list.length, ...JSON.parse(event.newValue));
+});
+
 export function persist() {
+  localStorage.setItem('tj-offers', JSON.stringify(offers));
   localStorage.setItem('tj-points', JSON.stringify(points));
   localStorage.setItem('tj-deposits', JSON.stringify(deposits));
   localStorage.setItem('tj-pickups', JSON.stringify(pickups));
@@ -109,7 +161,7 @@ export function addDeposit(
   deposits.unshift({
     ...input,
     id: Date.now(),
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     pointName: point.name
   });
 
@@ -129,7 +181,7 @@ export function addPickup(pointId: number) {
     pointId,
     pointName: point.name,
     liters: point.stock,
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     status: 'Menunggu'
   });
 
@@ -160,7 +212,43 @@ export function updatePickup(
   persist();
 }
 
+/** Mengembalikan false bila penyimpanan browser penuh. */
+export function addOffer(input: Omit<Offer, 'id' | 'date' | 'status'>): boolean {
+  offers.unshift({ ...input, id: Date.now(), date: today(), status: 'Menunggu' });
+  try {
+    persist();
+    return true;
+  } catch {
+    offers.shift();
+    return false;
+  }
+}
+
+export function cancelOffer(id: number) {
+  const index = offers.findIndex((o) => o.id === id && o.status === 'Menunggu');
+  if (index < 0) return;
+  offers.splice(index, 1);
+  persist();
+}
+
+export function scheduleOffer(id: number) {
+  const offer = offers.find((o) => o.id === id);
+  if (!offer || offer.status !== 'Menunggu') return;
+  offer.status = 'Dijadwalkan';
+  persist();
+}
+
+/** Minyak diterima: setoran tercatat dan stok titik bertambah. */
+export function completeOffer(id: number, pointId: number) {
+  const offer = offers.find((o) => o.id === id);
+  if (!offer || offer.status === 'Selesai') return;
+  offer.status = 'Selesai';
+  offer.pointId = pointId;
+  addDeposit({ pointId, contributor: offer.contributor, liters: offer.liters, category: offer.category });
+}
+
 export function resetDemo() {
+  offers.splice(0, offers.length, ...structuredClone(starterOffers));
   points.splice(0, points.length, ...structuredClone(starterPoints));
 
   deposits.splice(0, deposits.length, ...structuredClone(starterDeposits));
@@ -170,7 +258,7 @@ export function resetDemo() {
     pointId: 2,
     pointName: 'Warung Berkah',
     liters: 28,
-    date: new Date().toISOString().slice(0, 10),
+    date: today(),
     status: 'Menunggu'
   });
 

@@ -1,16 +1,15 @@
 <script lang="ts">
   import { PICKUP_THRESHOLD } from './store.svelte';
 
-  let { stock, label }: { stock: number; label: string } = $props();
+  let { stock, label, full = 60, limitLine = true }: { stock: number; label: string; full?: number; limitLine?: boolean } = $props();
 
-  // Skala gambar: jerigen tampak penuh pada 60 liter.
-  const FULL = 60;
+  // full: jumlah liter saat jerigen digambar penuh.
   const TOP = 46;
   const BOTTOM = 152;
   const uid = $props.id();
-  const yFor = (liters: number) => BOTTOM - Math.min(liters / FULL, 1) * (BOTTOM - TOP);
+  const yFor = (liters: number) => BOTTOM - Math.min(liters / full, 1) * (BOTTOM - TOP);
   const level = $derived(yFor(stock));
-  const limit = yFor(PICKUP_THRESHOLD);
+  const limit = $derived(yFor(PICKUP_THRESHOLD));
   const body = 'M14 58Q14 44 26 41L34 39H98Q112 39 112 54V140Q112 152 100 152H26Q14 152 14 140Z';
 </script>
 
@@ -36,6 +35,6 @@
     <rect x="97" y="36" width="18" height="120" fill="#0e3b2c" opacity=".12" />
     <rect x="21" y="56" width="6" height="84" rx="3" fill="#fff" opacity=".55" />
   </g>
-  <path d="M14 {limit}H112" stroke="#0e3b2c" stroke-width="2" stroke-dasharray="5 4" />
+  {#if limitLine}<path d="M14 {limit}H112" stroke="#0e3b2c" stroke-width="2" stroke-dasharray="5 4" />{/if}
   <path d={body} fill="none" stroke="#0e3b2c" stroke-width="2.5" />
 </svg>
