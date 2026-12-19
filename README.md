@@ -2,18 +2,25 @@
 
 Prototipe frontend untuk hackathon. Dibangun dengan Svelte, TypeScript, Vite, dan PWA.
 
-## Alur tiga peran
-1. **Warga dan UMKM** mencari mitra terdekat di peta Yogyakarta, membuat titipan (takaran, kelas, foto), lalu mengantarnya.
-2. **Mitra** (warung, PKK, bank sampah) mengukur ulang dan menentukan kelas. Voucher warga langsung terbit. Saat satu jeriken mencapai 20 liter, titik otomatis masuk daftar jemput.
-3. **Pengepul** menyusun rute dari titik yang siap, menimbang dan membayar di tempat, lalu menutup rute menjadi batch berkode per kelas lengkap dengan asalnya.
+## Alur
+1. **Warga dan UMKM** membuka situs tanpa masuk, melihat mitra terdekat di peta, lalu mengantar minyaknya. Tidak ada formulir.
+2. **Mitra** menjadi petugas lapangan: memindai minyak, memisahkan bersih dan kotor, lalu membuat laporan untuk pembawanya (bisa dikirim lewat WhatsApp) beserta voucher.
+3. **Mitra melapor ke pengumpul** dengan jumlah minyak bersih dan kotor yang terkumpul. Titik masuk daftar jemput bila mitra memintanya atau satu jeriken mencapai 20 liter.
+4. **Pengumpul** membaca laporan, menyusun rute, menimbang dan membayar di tempat, lalu menutup rute menjadi batch berkode yang tercatat asalnya.
 
-Kelas minyak: **A** ke industri biodiesel dan bioavtur, **B** ke pengolah sabun dan lilin, **C** ditolak dan warga diberi edukasi. Ini penyaringan awal dari tampilan luar, bukan uji laboratorium.
+Mitra dan pengumpul masuk lewat ikon orang di pojok kanan atas. Untuk demo, buka situs di tiga tab; perubahan di satu tab langsung muncul di tab lain.
 
-Untuk demo, buka situs di tiga tab dan masuk sebagai peran berbeda. Perubahan di satu tab langsung muncul di tab lain.
+Pilahan minyak: **bersih (A)** ke industri biodiesel dan bioavtur, **kotor (B)** ke pengolah sabun dan lilin, **ditolak (C)** bila bercampur air, oli, atau sampah. Ini penyaringan awal dari tampilan luar, bukan uji laboratorium.
+
+## Fitur scan
+Scan **belum memakai model AI**. `src/scan.ts` hanya membaca warna rata-rata di dalam bingkai foto, jadi hasilnya dipengaruhi cahaya dan kamera. Petugas tetap yang memutuskan.
+
+Setiap foto disimpan bersama keputusan petugas dan bisa diunduh dari halaman **Data scan** sebagai JSON (tanpa nama warga) untuk data latih. Setelah model jadi, ganti isi fungsi `analyze()`.
 
 ## Yang masih contoh
 - Nama, lokasi, dan stok mitra: `src/geo.ts` dan `src/seed.ts`.
-- Harga, voucher, dan komisi: `src/pricing.ts`. Harga kelas B belum punya patokan.
+- Harga, voucher, dan komisi: `src/pricing.ts`. Harga minyak kotor belum punya patokan.
+- Batas terang scan (`LIGHT_LIMIT` di `src/scan.ts`).
 - Jarak dihitung garis lurus, bukan jarak jalan.
 
 Peta memakai Leaflet dan OpenStreetMap, jadi perlu internet. Posisi pengguna hanya dipakai untuk menghitung jarak di perangkatnya, tidak disimpan atau dikirim.
@@ -68,8 +75,11 @@ titik-jelantah/
 ├── public/
 │   └── favicon.svg
 ├── src/
-│   ├── Warga, Mitra, Pengepul (.svelte)   # dashboard tiap peran
-│   ├── MapView, MitraFinder (.svelte)     # peta dan pencarian mitra
+│   ├── Warga.svelte                       # peta mitra terdekat
+│   ├── Mitra, Pengepul (.svelte)          # dashboard petugas
+│   ├── Terima, ScanDialog (.svelte)       # scan dan pemilahan minyak
+│   ├── WargaReport, DataScan (.svelte)    # laporan warga dan data latih
+│   ├── scan.ts                            # pembacaan warna minyak
 │   ├── store.svelte.ts                    # data dan aturan alur
 │   ├── geo.ts, pricing.ts, quality.ts     # lokasi, harga, kelas
 │   └── seed.ts                            # data contoh

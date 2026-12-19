@@ -1,50 +1,49 @@
 <script lang="ts">
-  import { db, stockOf, isReady, onRoute, estimate, requestPickup, redeemVoucher } from './store.svelte';
+  import { db, stockOf, rejectedAt, heldBy, isReady, onRoute, estimate, redeemVoucher, sendReport } from './store.svelte';
   import { mitraOf } from './geo';
-  import { fmt, fmtDate, kg, rupiah } from './format';
-  import { AUTO_PICKUP, JERRYCAN } from './pricing';
+  import { fmt, fmtDate, rupiah } from './format';
+  import { AUTO_PICKUP, JERRYCAN, litersOf } from './pricing';
   import { gradeOf } from './quality';
   import { notify } from './ui.svelte';
-  import type { Deposit, Payment } from './types';
-  import CheckDialog from './CheckDialog.svelte';
-  import DepositCard from './DepositCard.svelte';
-  import Guide from './Guide.svelte';
+  import type { Payment, Visit } from './types';
+  import DataScan from './DataScan.svelte';
   import Icon from './Icon.svelte';
   import Jerrycan from './Jerrycan.svelte';
   import Shell, { type NavItem } from './Shell.svelte';
+  import Terima from './Terima.svelte';
+  import WargaReport from './WargaReport.svelte';
 
   let { mitraId }: { mitraId: number } = $props();
 
   let active = $state('Beranda');
-  let dialog = $state.raw<{ deposit?: Deposit }>();
+  let shown = $state.raw<Visit>();
   let code = $state('');
   let voucherError = $state('');
+  let note = $state('');
+  let pickup = $state(true);
 
   const mitra = $derived(mitraOf(mitraId));
-  const here = $derived(db.deposits.filter(d => d.mitraId === mitraId));
-  const waiting = $derived(here.filter(d => d.status === 'Menunggu'));
-  const checked = $derived(here.filter(d => d.status !== 'Menunggu'));
+  const here = $derived(db.visits.filter(v => v.mitraId === mitraId));
   const stock = $derived(stockOf(mitraId));
   const total = $derived(stock.A + stock.B);
+  const rejected = $derived(rejectedAt(mitraId));
   const ready = $derived(isReady(mitraId));
   const coming = $derived(onRoute(mitraId));
   const bill = $derived(estimate(mitraId));
+  const reports = $derived(db.reports.filter(r => r.mitraId === mitraId));
   const visits = $derived(db.routes.flatMap(route => route.stops.filter(s => s.mitraId === mitraId && s.status === 'Selesai').map(stop => ({ route, stop }))));
-  const earned = $derived(visits.reduce((sum, v) => sum + v.stop.payment!.total, 0));
-  const vouchers = $derived(here.filter(d => d.voucher));
-  const unused = $derived(vouchers.filter(d => !d.voucher!.used));
 
   const nav = $derived<NavItem[]>([
     { page: 'Beranda', icon: 'home', intro: `${mitra.kind} di ${mitra.area}. Buka ${mitra.hours}.` },
-    { page: 'Titipan', icon: 'drop', intro: 'Ukur, tentukan kelas, lalu voucher warga langsung terbit.', badge: waiting.length },
-    { page: 'Voucher', icon: 'ticket', intro: 'Tukar voucher warga saat belanja di tempatmu.' },
-    { page: 'Penjemputan', short: 'Jemput', icon: 'truck', intro: 'Jadwal kurir dan pembayaran yang kamu terima.' },
-    { page: 'Kualitas', icon: 'book', intro: 'Patokan menentukan kelas A, B, atau C.' }
+    { page: 'Terima minyak', short: 'Terima', icon: 'scan', intro: 'Scan, pilah bersih dan kotor, lalu buat laporan untuk warga.' },
+    { page: 'Laporan warga', short: 'Warga', icon: 'user', intro: 'Hasil pemilahan minyak yang dibawa warga dan UMKM.' },
+    { page: 'Laporan ke pengumpul', short: 'Pengumpul', icon: 'send', intro: 'Laporkan minyak yang terkumpul dan minta dijemput.' },
+    { page: 'Data scan', short: 'Scan', icon: 'image', intro: 'Foto minyak untuk melatih pengenalan otomatis nanti.' }
   ]);
 
-  function ask() {
-    requestPickup(mitraId);
-    notify('Permintaan jemput terkirim ke pengepul.');
+  function go(page: string) {
+    active = page;
+    window.scrollTo(0, 0);
   }
 
   function redeem(event: SubmitEvent) {
@@ -53,6 +52,13 @@
     if (typeof result === 'string') { voucherError = result; return; }
     voucherError = ''; code = '';
     notify(`Voucher ${rupiah(result.voucher!.amount)} dari ${result.contributor} sudah dipakai.`);
+  }
+
+  function send(event: SubmitEvent) {
+    event.preventDefault();
+    sendReport(mitraId, note.trim(), pickup && !ready);
+    note = '';
+    notify('Laporan terkirim ke pengumpul.');
   }
 </script>
 
@@ -67,33 +73,26 @@
 {/snippet}
 
 {#snippet pickupState()}
-  {#if coming}
-    <p><b>Kurir sedang di jalan.</b> Siapkan jeriken untuk ditimbang.</p>
-  {:else if ready}
-    <p><b>Masuk daftar jemput.</b> Pengepul sudah melihat titikmu di petanya.</p>
-  {:else}
-    <p>Otomatis masuk daftar jemput saat salah satu jeriken mencapai {AUTO_PICKUP} liter.</p>
-    <button class="btn dark" disabled={!total} onclick={ask}>Minta dijemput sekarang</button>
-  {/if}
+  {#if coming}<b>Kurir sedang di jalan.</b> Siapkan jeriken untuk ditimbang.
+  {:else if ready}<b>Sudah masuk daftar jemput.</b> Tunggu kurir datang.
+  {:else}Otomatis masuk daftar jemput saat salah satu jeriken mencapai {AUTO_PICKUP} liter.{/if}
 {/snippet}
 
 <Shell {nav} bind:active who={mitra.name} tone="mitra">
-  {#snippet action()}<button class="btn" onclick={() => dialog = {}}><Icon name="plus" />Catat titipan</button>{/snippet}
+  {#snippet action()}{#if active !== 'Terima minyak'}<button class="btn" onclick={() => go('Terima minyak')}><Icon name="scan" />Terima minyak</button>{/if}{/snippet}
 
   {#if active === 'Beranda'}
-    {#if waiting.length}
-      <div class="incoming"><p><b>{waiting.length} titipan</b> sedang diantar warga ke tempatmu.</p><button class="btn" onclick={() => active = 'Titipan'}>Periksa titipan</button></div>
-    {/if}
     <section class="hero">
       <div class="hero-text">
-        <h2>Isi jeriken</h2>
+        <h2>Minyak terkumpul</h2>
         <p class="hero-number">{fmt(total)} <span>liter</span></p>
-        {@render pickupState()}
+        <p>{@render pickupState()}</p>
+        <button class="btn dark" onclick={() => go('Laporan ke pengumpul')}>Lapor ke pengumpul</button>
       </div>
       <div class="hero-cans">
         <ul>
           {#each ['A', 'B'] as const as g}
-            <li><Jerrycan grade={g} stock={stock[g]} label="Jeriken kelas {g}: {fmt(stock[g])} liter" /><strong>{fmt(stock[g])} L</strong><span>Kelas {g}, {gradeOf(g).name.toLowerCase()}</span></li>
+            <li><Jerrycan grade={g} stock={stock[g]} label="{gradeOf(g).name}: {fmt(stock[g])} liter" /><strong>{fmt(stock[g])} L</strong><span>{gradeOf(g).name}</span></li>
           {/each}
         </ul>
         <p class="hint">Satu jeriken {JERRYCAN} liter. Garis putus-putus menandai batas jemput.</p>
@@ -101,90 +100,86 @@
     </section>
     <div class="two-col">
       <section class="panel">
+        <div class="panel-head"><h2>Minyak yang baru masuk</h2><button class="link" onclick={() => go('Laporan warga')}>Lihat semua</button></div>
+        {#if here.length}
+          <ul class="rows">
+            {#each here.slice(0, 5) as v (v.id)}
+              <li><div class="row-main"><b>{v.contributor}</b><small>{fmtDate(v.date)}</small></div><span class="mix">{#each v.items as i}<span class="grade-chip grade-{i.grade}" title={gradeOf(i.grade).name}>{fmt(i.liters)}</span>{/each}</span></li>
+            {/each}
+          </ul>
+          <p class="hint-left">Angka dalam liter: kuning bersih, cokelat kotor, merah ditolak.</p>
+        {:else}<p class="empty">Belum ada minyak yang masuk.</p>{/if}
+      </section>
+      <section class="panel">
         <h2>Yang akan kamu terima</h2>
         {#if total}{@render payment(bill)}<p class="hint-left">Dibayar kurir setelah menimbang. Harga masih contoh.</p>{:else}<p class="empty">Jeriken masih kosong.</p>{/if}
       </section>
-      <section class="panel">
-        <div class="panel-head"><h2>Titipan terbaru</h2><button class="link" onclick={() => active = 'Titipan'}>Lihat semua</button></div>
-        {#if checked.length}
-          <ul class="rows">
-            {#each checked.slice(0, 5) as d (d.id)}
-              <li><span class="grade-chip grade-{d.grade}">{d.grade}</span><div class="row-main"><b>{d.contributor}</b><small>{fmtDate(d.date)}</small></div><strong class="volume">{fmt(d.liters)} L</strong></li>
-            {/each}
-          </ul>
-        {:else}<p class="empty">Belum ada titipan.</p>{/if}
-      </section>
     </div>
 
-  {:else if active === 'Titipan'}
-    <section>
-      <h2 class="section-title">Menunggu diperiksa</h2>
-      {#if waiting.length}
-        <div class="offers">
-          {#each waiting as deposit (deposit.id)}
-            <DepositCard {deposit} showOwner>{#snippet actions()}<button class="btn" onclick={() => dialog = { deposit }}>Ukur dan tentukan kelas</button>{/snippet}</DepositCard>
-          {/each}
-        </div>
-      {:else}<p class="empty">Tidak ada titipan yang menunggu. Warga yang datang langsung bisa dicatat lewat tombol di atas.</p>{/if}
-    </section>
-    <section class="panel">
-      <h2 class="section-title">Catatan titipan</h2>
-      <table>
-        <thead><tr><th>Penitip</th><th>Tanggal</th><th>Jenis</th><th>Kelas</th><th>Posisi</th><th class="num">Volume</th></tr></thead>
-        <tbody>
-          {#each checked as d (d.id)}
-            <tr>
-              <td><b>{d.contributor}</b></td><td data-label="Tanggal">{fmtDate(d.date)}</td><td data-label="Jenis">{d.category}</td>
-              <td data-label="Kelas"><span class="grade-chip grade-{d.grade}">{d.grade}</span></td>
-              <td data-label="Posisi">{d.status === 'Ditolak' ? 'Ditolak' : d.routeId ? 'Sudah dijemput' : 'Di jeriken'}</td>
-              <td class="num" data-label="Volume"><b>{fmt(d.liters)} L</b></td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </section>
+  {:else if active === 'Terima minyak'}
+    <Terima {mitraId} mitraName={mitra.name} ondone={(visit) => { shown = visit; go('Laporan warga'); }} />
 
-  {:else if active === 'Voucher'}
+  {:else if active === 'Laporan warga'}
     <form class="redeem" novalidate onsubmit={redeem}>
-      <label>Kode voucher warga<input bind:value={code} autocomplete="off" autocapitalize="characters" placeholder="Contoh: JL-4211" /></label>
+      <label>Warga mau pakai voucher?<input bind:value={code} autocomplete="off" autocapitalize="characters" placeholder="Kode, contoh: JL-4211" /></label>
       <button class="btn">Pakai voucher</button>
       {#if voucherError}<p class="form-error" role="alert">{voucherError}</p>{/if}
     </form>
     <section class="panel">
-      <div class="panel-head"><h2>Voucher dari tempatmu</h2><b>{unused.length} belum dipakai</b></div>
-      {#if vouchers.length}
+      {#if here.length}
         <table>
-          <thead><tr><th>Kode</th><th>Penitip</th><th>Tanggal</th><th>Status</th><th class="num">Nilai</th></tr></thead>
+          <thead><tr><th>Dari</th><th>Tanggal</th><th class="num">Bersih</th><th class="num">Kotor</th><th class="num">Ditolak</th><th>Voucher</th><th class="num">Laporan</th></tr></thead>
           <tbody>
-            {#each vouchers as d (d.id)}
-              <tr><td><b>{d.voucher!.used ? d.voucher!.code : 'JL-••••'}</b></td><td data-label="Penitip">{d.contributor}</td><td data-label="Tanggal">{fmtDate(d.date)}</td><td data-label="Status"><span class="tag" class:warn={!d.voucher!.used}>{d.voucher!.used ? 'Sudah dipakai' : 'Belum dipakai'}</span></td><td class="num" data-label="Nilai"><b>{rupiah(d.voucher!.amount)}</b></td></tr>
+            {#each here as v (v.id)}
+              <tr>
+                <td><b>{v.contributor}</b></td>
+                <td data-label="Tanggal">{fmtDate(v.date)}</td>
+                {#each ['A', 'B', 'C'] as const as g}{@const l = litersOf(v.items, g)}<td class="num" data-label={gradeOf(g).name}>{l ? `${fmt(l)} L` : '-'}</td>{/each}
+                <td data-label="Voucher">{#if v.voucher}<span class="tag" class:warn={!v.voucher.used}>{rupiah(v.voucher.amount)}{v.voucher.used ? ', dipakai' : ''}</span>{:else}-{/if}</td>
+                <td class="num" data-label="Laporan"><button class="link" onclick={() => shown = v}>Buka</button></td>
+              </tr>
             {/each}
           </tbody>
         </table>
-      {:else}<p class="empty">Belum ada voucher yang terbit.</p>{/if}
+      {:else}<p class="empty">Belum ada minyak yang masuk.</p>{/if}
     </section>
-    <p class="hint-left">Nilai voucher diganti pengepul saat menjemput, baik sudah dipakai maupun belum. Kode lengkap hanya dipegang warga sampai voucher dipakai.</p>
 
-  {:else if active === 'Penjemputan'}
-    <section class="pickup-now">
-      <div><h2>{fmt(total)} liter di jeriken</h2><p>Kelas A {fmt(stock.A)} L, kelas B {fmt(stock.B)} L, sekitar {kg(total)} kg.</p></div>
-      <div>{@render pickupState()}</div>
-    </section>
-    <section class="panel">
-      <div class="panel-head"><h2>Pembayaran diterima</h2><b>{rupiah(earned)}</b></div>
-      {#each visits as { route, stop } (route.id)}
-        <article class="visit">
-          <div><b>Rute {route.code}</b><small>{fmtDate(route.date)}</small><small>A {fmt(stop.liters!.A)} L, B {fmt(stop.liters!.B)} L</small></div>
-          {@render payment(stop.payment!)}
-        </article>
-      {:else}<p class="empty">Belum ada penjemputan yang selesai.</p>{/each}
-    </section>
+  {:else if active === 'Laporan ke pengumpul'}
+    <form class="lapor" novalidate onsubmit={send}>
+      <div class="lapor-liters">
+        {#each ['A', 'B'] as const as g}
+          <div class="pour-{g}"><span>{gradeOf(g).name} terkumpul</span><strong>{fmt(stock[g])} <small>L</small></strong></div>
+        {/each}
+      </div>
+      <div class="lapor-form">
+        <p>Dari {heldBy(mitraId).length} kedatangan sejak penjemputan terakhir.{#if rejected}{' '}Ditolak {fmt(rejected)} L.{/if}</p>
+        <label class="field">Catatan (boleh kosong)<input bind:value={note} autocomplete="off" placeholder="Contoh: jeriken bersih tinggal satu" /></label>
+        {#if ready || coming}<p>{@render pickupState()}</p>{:else}<label class="check"><input type="checkbox" bind:checked={pickup} />Sekalian minta dijemput</label>{/if}
+        <button class="btn big" disabled={!total}><Icon name="send" />Kirim laporan</button>
+      </div>
+    </form>
+    <div class="two-col">
+      <section class="panel">
+        <h2>Laporan terkirim</h2>
+        {#if reports.length}
+          <ul class="rows">
+            {#each reports as r (r.id)}
+              <li><div class="row-main"><b>Bersih {fmt(r.liters.A)} L, kotor {fmt(r.liters.B)} L</b><small>{fmtDate(r.date)} {r.time}{r.note ? `. ${r.note}` : ''}</small></div><span class="tag" class:warn={!r.read}>{r.read ? 'Dibaca' : 'Terkirim'}</span></li>
+            {/each}
+          </ul>
+        {:else}<p class="empty">Belum ada laporan yang dikirim.</p>{/if}
+      </section>
+      <section class="panel">
+        <h2>Pembayaran diterima</h2>
+        {#each visits as { route, stop } (route.id)}
+          <div class="paid"><b>Rute {route.code}</b><small>{fmtDate(route.date)}, bersih {fmt(stop.liters!.A)} L, kotor {fmt(stop.liters!.B)} L</small>{@render payment(stop.payment!)}</div>
+        {:else}<p class="empty">Belum ada penjemputan yang selesai.</p>{/each}
+      </section>
+    </div>
 
   {:else}
-    <Guide />
+    <DataScan {mitraId} />
   {/if}
 </Shell>
 
-{#if dialog}
-  <CheckDialog {mitraId} mitraName={mitra.name} deposit={dialog.deposit} onclose={() => dialog = undefined} />
-{/if}
+{#if shown}<WargaReport visit={shown} onclose={() => shown = undefined} />{/if}

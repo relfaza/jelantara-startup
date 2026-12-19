@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { db, stockOf, isReady, readyMitras, activeRoute, startRoute, skipStop, finishRoute, shipBatch, estimate } from './store.svelte';
+  import { db, stockOf, isReady, readyMitras, activeRoute, startRoute, skipStop, finishRoute, readReport, shipBatch, estimate } from './store.svelte';
   import { depot, directionsUrl, distance, mitraOf, mitras, orderStops, routeLength, routeUrl } from './geo';
   import { fmt, fmtDate, kg, rupiah } from './format';
   import { AUTO_PICKUP, TRANSPORT, price } from './pricing';
   import { gradeOf } from './quality';
   import { notify } from './ui.svelte';
-  import type { Batch, Liters } from './types';
+  import type { Batch, Liters, Report } from './types';
   import Icon from './Icon.svelte';
   import Jerrycan from './Jerrycan.svelte';
   import MapPin from './MapPin.svelte';
@@ -37,6 +37,8 @@
   const inStore = $derived(db.batches.filter(b => b.status === 'Di gudang'));
   const found = $derived(stocks.filter(m => `${m.name} ${m.area} ${m.kind}`.toLowerCase().includes(search.trim().toLowerCase())));
 
+  const unread = $derived(db.reports.filter(r => !r.read));
+
   const visits = $derived(db.routes.flatMap(r => r.stops.filter(s => s.status === 'Selesai')));
   const collected = $derived(visits.reduce((sum, s) => ({ A: sum.A + s.liters!.A, B: sum.B + s.liters!.B }), { A: 0, B: 0 }));
   const paid = $derived(visits.reduce((sum, s) => sum + s.payment!.total, 0));
@@ -55,9 +57,9 @@
   const routeMarkers = $derived<Marker[]>(stops.map((s, i) => ({ id: s.mitraId, lat: s.mitra.lat, lng: s.mitra.lng, title: s.mitra.name, text: String(i + 1), tone: s.status === 'Menunggu' ? 'ready' : 'done' })));
 
   const nav = $derived<NavItem[]>([
-    { page: 'Ringkasan', icon: 'home', intro: 'Minyak yang sedang tersimpan di semua mitra Yogyakarta.' },
+    { page: 'Ringkasan', icon: 'home', intro: 'Minyak yang sedang tersimpan di semua mitra Yogyakarta.', badge: unread.length },
     { page: 'Rute jemput', short: 'Rute', icon: 'truck', intro: 'Gabungkan titik yang berdekatan dalam sekali jalan.', badge: route ? 0 : ready.length },
-    { page: 'Batch', icon: 'box', intro: 'Minyak di gudang, terpisah per kelas dan tercatat asalnya.', badge: inStore.length },
+    { page: 'Batch', icon: 'box', intro: 'Minyak di gudang, bersih dan kotor terpisah, tercatat asalnya.', badge: inStore.length },
     { page: 'Mitra', icon: 'store', intro: 'Isi jeriken di setiap titik titip.' },
     { page: 'Laporan', icon: 'chart', intro: 'Volume, pembayaran, dan perkiraan margin.' }
   ]);
@@ -86,8 +88,23 @@
   }
 </script>
 
-<Shell {nav} bind:active who="Pengepul" tone="pengepul">
+{#snippet reportRow(r: Report)}
+  <li class="report">
+    <div class="row-main"><b>{mitraOf(r.mitraId).name}</b><small>{fmtDate(r.date)} {r.time}, {r.visits} kedatangan{r.rejected ? `, ditolak ${fmt(r.rejected)} L` : ''}</small>{#if r.note}<small>“{r.note}”</small>{/if}</div>
+    <dl><div><dt>Bersih</dt><dd>{fmt(r.liters.A)} L</dd></div><div><dt>Kotor</dt><dd>{fmt(r.liters.B)} L</dd></div></dl>
+    {#if r.pickup}<span class="tag warn">Minta dijemput</span>{/if}
+    {#if !r.read}<button class="btn line" onclick={() => readReport(r.id)}>Tandai dibaca</button>{/if}
+  </li>
+{/snippet}
+
+<Shell {nav} bind:active who="Pengumpul" tone="pengepul">
   {#if active === 'Ringkasan'}
+    {#if unread.length}
+      <section class="panel inbox">
+        <h2>Laporan baru dari mitra</h2>
+        <ul class="rows">{#each unread as r (r.id)}{@render reportRow(r)}{/each}</ul>
+      </section>
+    {/if}
     <section class="hero map-hero">
       <div class="hero-text">
         <h2>Stok di mitra</h2>
@@ -102,7 +119,7 @@
       </div>
       <div>
         <MapView label="Peta stok mitra di Yogyakarta" markers={overview} fit={core} {selected} onselect={(id) => selected = id} />
-        <p class="hint">{#if selected}<b>{mitraOf(selected).name}</b>: A {fmt(stockOf(selected).A)} L, B {fmt(stockOf(selected).B)} L.{:else}Angka di pin adalah liter, kuning berarti siap dijemput. Perkecil peta untuk melihat Kulon Progo dan Gunungkidul.{/if}</p>
+        <p class="hint">{#if selected}<b>{mitraOf(selected).name}</b>: bersih {fmt(stockOf(selected).A)} L, kotor {fmt(stockOf(selected).B)} L.{:else}Angka di pin adalah liter, kuning berarti siap dijemput. Perkecil peta untuk melihat Kulon Progo dan Gunungkidul.{/if}</p>
       </div>
     </section>
     <dl class="figures">
@@ -149,7 +166,7 @@
             <button class="btn big wide-btn" onclick={finish}>Tutup rute dan buat batch</button>
           {/if}
         </section>
-        <MapView label="Peta rute {route.code}" markers={routeMarkers} me={{ ...depot, title: 'Gudang pengepul' }} line={[depot, ...stops.map(s => s.mitra), depot]} />
+        <MapView label="Peta rute {route.code}" markers={routeMarkers} me={{ ...depot, title: 'Gudang pengumpul' }} line={[depot, ...stops.map(s => s.mitra), depot]} />
       </div>
     {:else}
       <div class="route">
@@ -162,7 +179,7 @@
           </ul>
         </section>
         <div class="route-side">
-          <MapView label="Peta rencana rute" markers={planMarkers} me={{ ...depot, title: 'Gudang pengepul' }} line={plan.length ? [depot, ...plan, depot] : undefined} onselect={toggle} />
+          <MapView label="Peta rencana rute" markers={planMarkers} me={{ ...depot, title: 'Gudang pengumpul' }} line={plan.length ? [depot, ...plan, depot] : undefined} onselect={toggle} />
           <section class="plan">
             {#if plan.length}
               <dl>
@@ -185,7 +202,7 @@
         <article class="batch">
           <header><span class="grade-chip grade-{b.grade}">{b.grade}</span><div><h2>{b.code}</h2><small>{fmtDate(b.date)}, rute {db.routes.find(r => r.id === b.routeId)?.code}</small></div><span class="tag" class:warn={b.status === 'Di gudang'}>{b.status}</span></header>
           <p class="batch-volume">{fmt(b.liters)} <span>liter, sekitar {kg(b.liters)} kg</span></p>
-          <p>Tujuan: <b>{gradeOf(b.grade).goes}</b></p>
+          <p>{gradeOf(b.grade).name} untuk <b>{gradeOf(b.grade).goes.toLowerCase()}</b></p>
           <ul class="origins">
             {#each b.origins as o}<li><span>{mitraOf(o.mitraId).name}</span><i style:width="{(o.liters / b.liters) * 100}%"></i><b>{fmt(o.liters)} L</b></li>{/each}
           </ul>
@@ -199,7 +216,7 @@
     <div class="point-grid">
       {#each found as m (m.id)}
         <article class="point">
-          <div class="point-art duo">{#each ['A', 'B'] as const as g}<div><Jerrycan grade={g} stock={m.stock[g]} label="Jeriken kelas {g}: {fmt(m.stock[g])} liter" /><b>{g}: {fmt(m.stock[g])} L</b></div>{/each}</div>
+          <div class="point-art duo">{#each ['A', 'B'] as const as g}<div><Jerrycan grade={g} stock={m.stock[g]} label="{gradeOf(g).name}: {fmt(m.stock[g])} liter" /><b>{fmt(m.stock[g])} L</b><small>{g === 'A' ? 'Bersih' : 'Kotor'}</small></div>{/each}</div>
           <div class="point-body">
             <span class="tag" class:warn={m.ready}>{m.ready ? 'Siap dijemput' : 'Mengumpulkan'}</span>
             <div class="point-title">
@@ -214,21 +231,21 @@
 
   {:else}
     <dl class="figures filled">
-      <div><dt>Kelas A terkumpul</dt><dd>{fmt(collected.A)} <span>liter</span></dd></div>
-      <div><dt>Kelas B terkumpul</dt><dd>{fmt(collected.B)} <span>liter</span></dd></div>
+      <div><dt>Minyak bersih</dt><dd>{fmt(collected.A)} <span>liter</span></dd></div>
+      <div><dt>Minyak kotor</dt><dd>{fmt(collected.B)} <span>liter</span></dd></div>
       <div><dt>Penjemputan</dt><dd>{visits.length} <span>kunjungan</span></dd></div>
     </dl>
     <div class="two-col">
       <section class="panel">
         <h2>Perkiraan margin</h2>
         <dl class="bill">
-          <div><dt>Nilai jual A ({rupiah(price.A.sell)}/L)</dt><dd>{rupiah(collected.A * price.A.sell)}</dd></div>
-          <div><dt>Nilai jual B ({rupiah(price.B.sell)}/L)</dt><dd>{rupiah(collected.B * price.B.sell)}</dd></div>
+          <div><dt>Jual bersih ({rupiah(price.A.sell)}/L)</dt><dd>{rupiah(collected.A * price.A.sell)}</dd></div>
+          <div><dt>Jual kotor ({rupiah(price.B.sell)}/L)</dt><dd>{rupiah(collected.B * price.B.sell)}</dd></div>
           <div><dt>Dibayar ke mitra</dt><dd>{rupiah(-paid)}</dd></div>
           <div><dt>Angkut ({rupiah(TRANSPORT)}/L)</dt><dd>{rupiah(-transport)}</dd></div>
           <div class="sum"><dt>Margin</dt><dd>{rupiah(sales - paid - transport)}</dd></div>
         </dl>
-        <p class="hint-left">Harga A mengikuti pitch deck, harga B masih contoh. Gaji kurir belum dihitung.</p>
+        <p class="hint-left">Harga minyak bersih memakai patokan Pertamina ke koperasi, harga minyak kotor masih contoh. Gaji kurir belum dihitung.</p>
       </section>
       <section class="panel">
         <h2>Riwayat rute</h2>
@@ -239,6 +256,10 @@
         </ul>
       </section>
     </div>
+    <section class="panel">
+      <h2>Laporan dari mitra</h2>
+      {#if db.reports.length}<ul class="rows">{#each db.reports as r (r.id)}{@render reportRow(r)}{/each}</ul>{:else}<p class="empty">Belum ada laporan.</p>{/if}
+    </section>
     <section class="panel">
       <div class="panel-head"><h2>Rekap per mitra</h2><button class="btn line" onclick={() => window.print()}><Icon name="print" />Cetak laporan</button></div>
       <table>

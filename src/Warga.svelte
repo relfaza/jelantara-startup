@@ -1,170 +1,117 @@
 <script lang="ts">
-  import { db, cancelDeposit, logout } from './store.svelte';
-  import { nearest } from './finder.svelte';
-  import { mitraOf } from './geo';
-  import { fmt, fmtDate, rupiah } from './format';
-  import { grades } from './quality';
-  import { notify } from './ui.svelte';
-  import type { Deposit, User } from './types';
-  import DepositCard from './DepositCard.svelte';
-  import Guide from './Guide.svelte';
-  import Icon, { type IconName } from './Icon.svelte';
-  import Jar from './Jar.svelte';
+  import { areas, depot, directionsUrl, distance, isOpen, mitras } from './geo';
+  import { fmt } from './format';
+  import type { LatLng } from './types';
+  import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
-  import MitraFinder from './MitraFinder.svelte';
-  import Pour from './Pour.svelte';
-  import SetorForm from './SetorForm.svelte';
-  import VoucherTicket from './VoucherTicket.svelte';
+  import MapView from './MapView.svelte';
 
-  let { user }: { user: Extract<User, { role: 'warga' }> } = $props();
+  let { onstaff }: { onstaff: () => void } = $props();
 
-  type Page = 'Beranda' | 'Mitra' | 'Titip' | 'Riwayat' | 'Kualitas';
-  const nav: { page: Page; icon: IconName; title: string }[] = [
-    { page: 'Beranda', icon: 'home', title: 'Beranda' },
-    { page: 'Mitra', icon: 'pin', title: 'Cari mitra terdekat' },
-    { page: 'Titip', icon: 'plus', title: 'Titip minyak jelantah' },
-    { page: 'Riwayat', icon: 'clock', title: 'Riwayat dan laporan' },
-    { page: 'Kualitas', icon: 'book', title: 'Kenali kelas minyakmu' }
-  ];
-  let active = $state<Page>('Beranda');
-  // Mitra terdekat jadi pilihan awal sampai warga memilih sendiri.
-  let picked = $state<number>();
-  const mitraId = $derived(picked ?? nearest()[0].id);
-  const title = $derived(nav.find(n => n.page === active)!.title);
+  const GPS = 'Posisi saya';
+  // Peta awal dibuka di sekitar kota supaya pin tidak bertumpuk.
+  const core = mitras.filter(m => distance(depot, m) < 15);
 
-  const sum = (list: Deposit[]) => list.reduce((total, d) => total + d.liters, 0);
-  const mine = $derived(db.deposits.filter(d => d.category === user.category && d.contributor.toLowerCase() === user.name.toLowerCase()));
-  const waiting = $derived(mine.filter(d => d.status === 'Menunggu'));
-  const accepted = $derived(mine.filter(d => d.status === 'Diterima'));
-  const vouchers = $derived(accepted.filter(d => d.voucher && !d.voucher.used));
-  const voucherTotal = $derived(vouchers.reduce((total, d) => total + d.voucher!.amount, 0));
-  const closest = $derived(nearest().slice(0, 3));
+  // Posisi hanya dipakai menghitung jarak di perangkat ini, tidak disimpan atau dikirim.
+  let origin = $state.raw<LatLng & { name: string }>();
+  let selected = $state<number>();
+  let locating = $state(false);
+  let error = $state('');
+  let sheet: HTMLElement;
 
-  function go(page: Page) {
-    active = page;
-    window.scrollTo(0, 0);
+  const list = $derived(origin
+    ? mitras.map(m => ({ ...m, km: distance(origin!, m) })).sort((a, b) => a.km - b.km)
+    : mitras.map(m => ({ ...m, km: undefined })));
+  const chosen = $derived(list.find(m => m.id === selected));
+  const others = $derived(list.filter(m => m.id !== selected));
+
+  function setOrigin(point: LatLng & { name: string }) {
+    error = '';
+    origin = point;
+    selected = list[0].id;
+    sheet.scrollTo(0, 0);
   }
 
-  function choose(id: number) {
-    picked = id;
-    go('Titip');
+  function pick(id: number) {
+    selected = id;
+    sheet.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function cancel(id: number) {
-    if (confirm('Batalkan titipan ini?')) {
-      cancelDeposit(id);
-      notify('Titipan dibatalkan.');
-    }
+  function chooseArea(name: string) {
+    const area = areas.find(a => a.name === name);
+    if (area) setOrigin(area);
+  }
+
+  function locate() {
+    error = '';
+    if (!navigator.geolocation) { error = 'Browser ini tidak mendukung lokasi. Pilih daerahmu saja.'; return; }
+    locating = true;
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        locating = false;
+        setOrigin({ name: GPS, lat: coords.latitude, lng: coords.longitude });
+      },
+      () => {
+        locating = false;
+        error = 'Posisi tidak ditemukan atau izinnya ditolak. Pilih daerahmu saja.';
+      },
+      { enableHighAccuracy: true, timeout: 12000 }
+    );
   }
 </script>
 
-<svelte:head><title>{title} | Jelantara</title></svelte:head>
+<svelte:head><title>Mitra terdekat | Jelantara</title></svelte:head>
 
-{#snippet list(items: Deposit[])}
-  <div class="offers">
-    {#each items as deposit (deposit.id)}
-      {#if deposit.status === 'Menunggu'}
-        <DepositCard {deposit}>{#snippet actions()}<button class="link danger" onclick={() => cancel(deposit.id)}>Batalkan titipan</button>{/snippet}</DepositCard>
-      {:else}
-        <DepositCard {deposit} />
-      {/if}
-    {/each}
-  </div>
+{#snippet open(hours: string)}
+  {#if isOpen(hours)}<span class="tag">Buka sampai {hours.split('-')[1]}</span>{:else}<span class="tag bad">Tutup, buka {hours}</span>{/if}
 {/snippet}
 
-<div class="warga">
-  <header class="warga-top">
+<div class="cari">
+  <header class="cari-top">
     <div class="brand"><Logo /><strong>Jelantara</strong></div>
-    <nav aria-label="Menu utama">
-      {#each nav as item}<button aria-current={active === item.page ? 'page' : undefined} onclick={() => go(item.page)}>{item.page}</button>{/each}
-    </nav>
-    <button class="who" onclick={logout}><Icon name="user" /><span>{user.name}<small>Ganti pengguna</small></span></button>
+    <button aria-label="Masuk petugas" title="Masuk" onclick={onstaff}><Icon name="user" /></button>
   </header>
 
-  {#if active === 'Beranda'}
-    <section class="warga-hero">
-      <div>
-        <h1>Halo, {user.name}</h1>
-        <p>{user.category === 'UMKM' ? 'Ada minyak jelantah sisa usaha minggu ini?' : 'Ada minyak sisa menggoreng di dapur?'} Bawa ke mitra terdekat dan tukar jadi voucher belanja.</p>
-        <button class="btn sun big" onclick={() => go('Titip')}><Icon name="drop" />Titip minyak</button>
-        <dl>
-          <div><dt>Sudah dititipkan</dt><dd>{fmt(sum(accepted))} L</dd></div>
-          <div><dt>Voucher belum dipakai</dt><dd>{rupiah(voucherTotal)}</dd></div>
-        </dl>
-      </div>
-      <Pour />
-    </section>
-  {/if}
+  <MapView
+    label="Peta mitra Jelantara di Yogyakarta"
+    markers={mitras.map(m => ({ id: m.id, lat: m.lat, lng: m.lng, title: `${m.name}, ${m.area}` }))}
+    me={origin && { ...origin, title: origin.name }}
+    fit={core} {selected} onselect={pick}
+  />
 
-  <main class="warga-main">
-    {#if active === 'Beranda'}
-      {#if waiting.length}
-        <section>
-          <div class="panel-head"><h2>Siap diantar</h2><button class="link" onclick={() => go('Riwayat')}>Lihat riwayat</button></div>
-          {@render list(waiting)}
-        </section>
-      {/if}
-      <section>
-        <div class="panel-head"><h2>Mitra terdekat</h2><button class="link" onclick={() => go('Mitra')}>Lihat peta</button></div>
-        <ul class="near">
-          {#each closest as m (m.id)}
-            <li><span class="km">{fmt(m.km)} km</span><b>{m.name}</b><small>{m.area}</small><small>Buka {m.hours}</small><button class="btn line" onclick={() => choose(m.id)}>Titip di sini</button></li>
-          {/each}
-        </ul>
-      </section>
-      <section>
-        <h2 class="section-title">Voucher belanja</h2>
-        {#if vouchers.length}
-          <div class="tickets">{#each vouchers as deposit (deposit.id)}<VoucherTicket {deposit} />{/each}</div>
-        {:else}
-          <p class="empty">Belum ada voucher. Voucher terbit begitu mitra menerima minyakmu.</p>
-        {/if}
-      </section>
-      <section>
-        <div class="panel-head"><h2>Minyakmu termasuk kelas apa?</h2><button class="link" onclick={() => go('Kualitas')}>Lihat panduan</button></div>
-        <div class="jar-row">{#each grades as g}<div><Jar grade={g.id} /><b>{g.id}, {g.name.toLowerCase()}</b></div>{/each}</div>
+  <main class="sheet" bind:this={sheet}>
+    {#if chosen}
+      <section class="best">
+        <div class="best-head">
+          <div><h1>{chosen.name}</h1><p>{chosen.kind} di {chosen.area}</p></div>
+          {#if chosen.km !== undefined}<strong>{fmt(chosen.km)} <span>km</span></strong>{/if}
+        </div>
+        {@render open(chosen.hours)}
+        <a class="btn dark big" href={directionsUrl(chosen)} target="_blank" rel="noopener noreferrer">Rute ke sini</a>
+        <p>Bawa saja minyaknya. Petugas yang memeriksa dan memilah.</p>
       </section>
     {:else}
-      <h1>{title}</h1>
+      <h1>Titip minyak jelantah di mitra terdekat</h1>
     {/if}
 
-    {#if active === 'Mitra'}
-      <MitraFinder onchoose={choose} />
-    {:else if active === 'Titip'}
-      <SetorForm {user} {mitraId} onpick={(id) => picked = id} onfind={() => go('Mitra')} onsaved={() => { picked = undefined; go('Riwayat'); }} />
-    {:else if active === 'Riwayat'}
-      <dl class="figures filled">
-        <div><dt>Sudah dititipkan</dt><dd>{fmt(sum(accepted))} <span>liter</span></dd></div>
-        <div><dt>Menunggu diantar</dt><dd>{fmt(sum(waiting))} <span>liter</span></dd></div>
-        <div><dt>Jumlah titipan</dt><dd>{mine.length} <span>kali</span></dd></div>
-      </dl>
-      {#if mine.length}
-        {@render list(mine)}
-        <section class="panel">
-          <div class="panel-head"><h2>Laporan {user.name}</h2><button class="btn line" onclick={() => window.print()}><Icon name="print" />Cetak</button></div>
-          <table>
-            <thead><tr><th>Tanggal</th><th>Mitra</th><th>Kelas</th><th>Status</th><th class="num">Voucher</th><th class="num">Volume</th></tr></thead>
-            <tbody>
-              {#each mine as d (d.id)}
-                <tr>
-                  <td><b>{fmtDate(d.date)}</b></td><td data-label="Mitra">{mitraOf(d.mitraId).name}</td><td data-label="Kelas">{d.grade}</td>
-                  <td data-label="Status"><span class="tag" class:warn={d.status === 'Menunggu'} class:bad={d.status === 'Ditolak'}>{d.status}</span></td>
-                  <td class="num" data-label="Voucher">{d.voucher ? rupiah(d.voucher.amount) : '-'}</td><td class="num" data-label="Volume"><b>{fmt(d.liters)} L</b></td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </section>
-      {:else}
-        <p class="empty">Belum ada titipan atas nama {user.name}.</p>
-      {/if}
-    {:else if active === 'Kualitas'}
-      <Guide />
-      <button class="btn big" onclick={() => go('Titip')}>Titip minyak sekarang</button>
-    {/if}
+    <div class="where">
+      <button class="btn" class:big={!chosen} class:line={!!chosen} disabled={locating} onclick={locate}><Icon name="target" />{locating ? 'Mencari posisimu...' : origin?.name === GPS ? 'Perbarui posisi' : 'Pakai posisiku'}</button>
+      <select aria-label="Pilih daerahmu" value={origin?.name ?? ''} onchange={(e) => chooseArea(e.currentTarget.value)}>
+        <option value="" disabled>Atau pilih daerahmu</option>
+        {#if origin?.name === GPS}<option>{GPS}</option>{/if}
+        {#each areas as a}<option>{a.name}</option>{/each}
+      </select>
+    </div>
+    {#if error}<p class="form-error" role="alert">{error}</p>{/if}
+
+    <section>
+      <h2>{chosen ? 'Mitra lain' : 'Semua mitra'}</h2>
+      <ul class="mitra-list">
+        {#each others as m (m.id)}
+          <li><button onclick={() => pick(m.id)}><span><b>{m.name}</b><small>{m.area}</small></span><span class="end">{#if m.km !== undefined}<b>{fmt(m.km)} km</b>{/if}{#if !isOpen(m.hours)}<small>Tutup</small>{/if}</span></button></li>
+        {/each}
+      </ul>
+    </section>
+    <p class="hint-left">Jarak dihitung garis lurus. Posisimu tidak disimpan atau dikirim. Lokasi mitra masih contoh.</p>
   </main>
-
-  <nav class="bottom-nav warga-nav" aria-label="Menu utama">
-    {#each nav as item}<button class:main-action={item.page === 'Titip'} aria-current={active === item.page ? 'page' : undefined} onclick={() => go(item.page)}><Icon name={item.icon} />{item.page}</button>{/each}
-  </nav>
 </div>

@@ -1,11 +1,13 @@
+/** A = minyak bersih, B = minyak kotor, C = ditolak. */
 export type Grade = 'A' | 'B' | 'C';
-/** Kelas yang diterima dan disimpan; kelas C selalu ditolak. */
+/** Yang diterima dan disimpan di jeriken. */
 export type Stored = 'A' | 'B';
 export type Liters = Record<Stored, number>;
-export type Category = 'Rumah tangga' | 'UMKM';
+/** 'Dapur mitra' adalah minyak milik mitra sendiri, tanpa voucher. */
+export type Source = 'Rumah tangga' | 'UMKM' | 'Dapur mitra';
 export type LatLng = { lat: number; lng: number };
 
-/** Titik titip: tempat pengumpulan awal sebelum dijemput pengepul. */
+/** Titik titip: tempat pengumpulan awal sebelum dijemput pengumpul. */
 export type Mitra = LatLng & {
   id: number;
   name: string;
@@ -14,25 +16,44 @@ export type Mitra = LatLng & {
   hours: string;
 };
 
-export type Voucher = { code: string; amount: number; used: boolean };
+/** Hasil baca foto. "guess" kosong bila warnanya tidak mirip minyak. */
+export type Scan = { guess?: Stored; light: number };
 
-/** Satu titipan minyak, dari botol warga sampai masuk batch. */
-export type Deposit = {
+/** Satu wadah yang dipilah petugas. */
+export type Item = {
+  grade: Grade;
+  liters: number;
+  reason?: string;
+  photo?: string;
+  scan?: Scan;
+};
+
+/** Satu kedatangan warga atau UMKM; isinya bisa beberapa wadah. */
+export type Visit = {
   id: number;
   code: string;
   date: string;
   mitraId: number;
   contributor: string;
-  /** 'Dapur mitra' adalah minyak milik mitra sendiri, tanpa voucher. */
-  category: Category | 'Dapur mitra';
-  liters: number;
-  grade: Grade;
-  note: string;
-  photo?: string;
-  status: 'Menunggu' | 'Diterima' | 'Ditolak';
-  voucher?: Voucher;
-  /** Terisi setelah dijemput pengepul. */
+  source: Source;
+  items: Item[];
+  voucher?: { code: string; amount: number; used: boolean };
+  /** Terisi setelah dijemput pengumpul. */
   routeId?: number;
+};
+
+/** Laporan stok dari mitra ke pengumpul. */
+export type Report = {
+  id: number;
+  date: string;
+  time: string;
+  mitraId: number;
+  liters: Liters;
+  rejected: number;
+  visits: number;
+  note: string;
+  pickup: boolean;
+  read: boolean;
 };
 
 export type Payment = {
@@ -69,7 +90,5 @@ export type Batch = {
   status: 'Di gudang' | 'Terkirim';
 };
 
-export type User =
-  | { role: 'warga'; name: string; category: Category }
-  | { role: 'mitra'; mitraId: number }
-  | { role: 'pengepul' };
+/** Warga dan UMKM tidak perlu masuk. */
+export type User = { role: 'mitra'; mitraId: number } | { role: 'pengepul' };

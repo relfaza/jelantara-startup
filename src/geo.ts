@@ -16,7 +16,7 @@ export const mitras: Mitra[] = [
 ];
 export const mitraOf = (id: number) => mitras.find(m => m.id === id)!;
 
-/** Gudang pengepul (contoh), titik awal dan akhir rute. */
+/** Gudang pengumpul (contoh), titik awal dan akhir rute. */
 export const depot: LatLng = { lat: -7.748, lng: 110.374 };
 
 /** Pusat daerah untuk mencari mitra terdekat tanpa GPS. */
@@ -59,3 +59,10 @@ const at = (p: LatLng) => `${p.lat},${p.lng}`;
 export const directionsUrl = (to: LatLng) => `https://www.google.com/maps/dir/?api=1&destination=${at(to)}`;
 export const routeUrl = (stops: LatLng[]) =>
   `https://www.google.com/maps/dir/?api=1&origin=${at(depot)}&destination=${at(depot)}&waypoints=${encodeURIComponent(stops.map(at).join('|'))}`;
+
+/** Jam buka berformat "07.00-20.00". */
+export function isOpen(hours: string, now = new Date()) {
+  const [from, to] = hours.split('-').map(t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes >= from && minutes < to;
+}

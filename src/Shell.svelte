@@ -10,7 +10,7 @@
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
 
-  // Kerangka dashboard mitra dan pengepul; "tone" membedakan warnanya.
+  // Kerangka dashboard mitra dan pengumpul; "tone" membedakan warnanya.
   let { nav, active = $bindable(), who, tone, action, children }: {
     nav: NavItem[]; active: string; who: string; tone: 'mitra' | 'pengepul'; action?: Snippet; children: Snippet;
   } = $props();

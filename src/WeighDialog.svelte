@@ -31,10 +31,10 @@
       <h2 id="weigh-title">{mitraOf(mitraId).name}</h2>
       <button type="button" class="close" aria-label="Tutup" onclick={onclose}><Icon name="close" /></button>
     </div>
-    <p>Periksa ulang kelasnya, lalu isi hasil ukur kurir.</p>
+    <p>Periksa ulang minyaknya, lalu isi hasil ukur kurir.</p>
     <div class="weigh">
       {#each ['A', 'B'] as const as g}
-        <label class="field">Kelas {g}, {gradeOf(g).name.toLowerCase()}
+        <label class="field">{gradeOf(g).name} (liter)
           <input type="number" inputmode="decimal" min="0" step="0.1" bind:value={actual[g]} />
           <small>Catatan mitra {fmt(recorded[g])} L. Berat sekitar {kg(liters[g])} kg.</small>
         </label>
