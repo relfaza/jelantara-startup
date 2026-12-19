@@ -1,12 +1,9 @@
 <script lang="ts">
-  import type { Status } from './types';
-
-  let { status }: { status: Status } = $props();
-  const steps: Status[] = ['Menunggu', 'Dijadwalkan', 'Selesai'];
+  let { steps, at }: { steps: string[]; at: number } = $props();
 </script>
 
-<ol class="steps" aria-label="Status: {status}">
+<ol class="steps" aria-label="Status: {steps[at]}">
   {#each steps as step, i}
-    <li class:on={i <= steps.indexOf(status)} aria-current={step === status ? 'step' : undefined}>{step}</li>
+    <li class:on={i <= at} aria-current={i === at ? 'step' : undefined}>{step}</li>
   {/each}
 </ol>

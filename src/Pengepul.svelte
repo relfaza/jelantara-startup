@@ -1,371 +1,256 @@
 <script lang="ts">
-  import { points, deposits, pickups, offers, addDeposit, addPickup, updatePickup, scheduleOffer, completeOffer, resetDemo, logout, PICKUP_THRESHOLD } from './store.svelte';
-  import { fmt, fmtDate } from './format';
-  import { modal, notify } from './ui.svelte';
-  import type { CollectionPoint, Pickup } from './types';
-  import Icon, { type IconName } from './Icon.svelte';
+  import { db, stockOf, isReady, readyMitras, activeRoute, startRoute, skipStop, finishRoute, shipBatch, estimate } from './store.svelte';
+  import { depot, directionsUrl, distance, mitraOf, mitras, orderStops, routeLength, routeUrl } from './geo';
+  import { fmt, fmtDate, kg, rupiah } from './format';
+  import { AUTO_PICKUP, TRANSPORT, price } from './pricing';
+  import { gradeOf } from './quality';
+  import { notify } from './ui.svelte';
+  import type { Batch, Liters } from './types';
+  import Icon from './Icon.svelte';
   import Jerrycan from './Jerrycan.svelte';
-  import Logo from './Logo.svelte';
   import MapPin from './MapPin.svelte';
-  import OfferCard from './OfferCard.svelte';
-  import Steps from './Steps.svelte';
+  import MapView, { type Marker } from './MapView.svelte';
+  import Shell, { type NavItem } from './Shell.svelte';
+  import WeighDialog from './WeighDialog.svelte';
 
-  type Page = 'Ringkasan' | 'Setoran' | 'Titik Pengumpulan' | 'Penjemputan' | 'Laporan';
-
-  const nav: { page: Page; short: string; icon: IconName; intro: string }[] = [
-    { page: 'Ringkasan', short: 'Ringkasan', icon: 'home', intro: 'Kondisi minyak jelantah di semua titik komunitas.' },
-    { page: 'Setoran', short: 'Setoran', icon: 'drop', intro: 'Catatan setoran dari rumah tangga dan UMKM.' },
-    { page: 'Titik Pengumpulan', short: 'Titik', icon: 'pin', intro: 'Tempat warga dan UMKM menyetor minyak jelantah.' },
-    { page: 'Penjemputan', short: 'Jemput', icon: 'truck', intro: 'Permintaan pengambilan stok dari titik pengumpulan.' },
-    { page: 'Laporan', short: 'Laporan', icon: 'chart', intro: 'Rekap volume setiap titik, siap dicetak.' }
-  ];
-
-  let active = $state<Page>('Ringkasan');
-  let showDeposit = $state(false);
-  let formError = $state('');
-  let contributor = $state('');
-  let liters = $state<number | null>(1);
-  let category = $state<'Rumah tangga' | 'UMKM'>('Rumah tangga');
-  let selectedPoint = $state(1);
+  let active = $state('Ringkasan');
   let search = $state('');
-  let targets = $state<Record<number, number>>({});
+  let selected = $state<number>();
+  let weighing = $state<number>();
+  // Pilihan rute: bawaannya semua titik yang siap, lalu bisa ditambah atau dikurangi.
+  let added = $state<number[]>([]);
+  let removed = $state<number[]>([]);
 
-  const current = $derived(nav.find(n => n.page === active)!);
-  const totalLiters = $derived(points.reduce((sum, p) => sum + p.stock, 0));
-  const totalDeposits = $derived(deposits.reduce((sum, d) => sum + d.liters, 0));
-  const openOffers = $derived(offers.filter(o => o.status !== 'Selesai'));
-  const newOffers = $derived(offers.filter(o => o.status === 'Menunggu').length);
-  const openPickups = $derived(pickups.filter(p => p.status !== 'Selesai'));
-  const donePickups = $derived(pickups.filter(p => p.status === 'Selesai').length);
-  const fullPoints = $derived(points.filter(p => p.stock >= PICKUP_THRESHOLD).length);
-  const filteredPoints = $derived(points.filter(p => `${p.name} ${p.area}`.toLowerCase().includes(search.trim().toLowerCase())));
-  const report = $derived(points.map(p => ({
-    ...p,
-    total: deposits.filter(d => d.pointId === p.id).reduce((sum, d) => sum + d.liters, 0)
-  })));
+  // Peta ringkasan dibuka di sekitar kota supaya pin tidak bertumpuk.
+  const core = mitras.filter(m => distance(depot, m) < 15);
+  const both = (l: Liters) => l.A + l.B;
+  const stocks = $derived(mitras.map(m => ({ ...m, stock: stockOf(m.id), ready: isReady(m.id) })));
+  const held = $derived(stocks.reduce((sum, m) => sum + both(m.stock), 0));
+  const ready = $derived(readyMitras());
+  const route = $derived(activeRoute());
+  const picked = $derived(stocks.filter(m => both(m.stock) > 0 && (m.ready ? !removed.includes(m.id) : added.includes(m.id))));
+  const plan = $derived(orderStops(picked.map(m => m.id)));
+  const planLiters = $derived(picked.reduce((sum, m) => sum + both(m.stock), 0));
+  const planPay = $derived(picked.reduce((sum, m) => sum + estimate(m.id).total, 0));
+  const stops = $derived(route?.stops.map(s => ({ ...s, mitra: mitraOf(s.mitraId) })) ?? []);
+  const next = $derived(stops.find(s => s.status === 'Menunggu'));
+  const inStore = $derived(db.batches.filter(b => b.status === 'Di gudang'));
+  const found = $derived(stocks.filter(m => `${m.name} ${m.area} ${m.kind}`.toLowerCase().includes(search.trim().toLowerCase())));
 
-  // Dihitung dari stok juga, agar data lama di browser tetap tampil konsisten.
-  const needsPickup = (p: CollectionPoint) => p.stock >= PICKUP_THRESHOLD || p.status === 'Perlu dijemput';
-  const hasOpenPickup = (p: CollectionPoint) => openPickups.some(x => x.pointId === p.id);
+  const visits = $derived(db.routes.flatMap(r => r.stops.filter(s => s.status === 'Selesai')));
+  const collected = $derived(visits.reduce((sum, s) => ({ A: sum.A + s.liters!.A, B: sum.B + s.liters!.B }), { A: 0, B: 0 }));
+  const paid = $derived(visits.reduce((sum, s) => sum + s.payment!.total, 0));
+  const sales = $derived(collected.A * price.A.sell + collected.B * price.B.sell);
+  const transport = $derived(both(collected) * TRANSPORT);
+  const perMitra = $derived(stocks.map(m => {
+    const own = visits.filter(s => s.mitraId === m.id);
+    return { ...m, liters: own.reduce((sum, s) => sum + both(s.liters!), 0), paid: own.reduce((sum, s) => sum + s.payment!.total, 0) };
+  }));
 
-  function go(page: Page) {
-    active = page;
-    window.scrollTo(0, 0);
+  const overview = $derived<Marker[]>(stocks.map(m => ({ id: m.id, lat: m.lat, lng: m.lng, title: `${m.name}, ${fmt(both(m.stock))} liter`, text: String(Math.round(both(m.stock))), tone: m.ready ? 'ready' : undefined })));
+  const planMarkers = $derived<Marker[]>(stocks.map(m => {
+    const order = plan.findIndex(p => p.id === m.id);
+    return { id: m.id, lat: m.lat, lng: m.lng, title: m.name, text: order < 0 ? '' : String(order + 1), tone: order < 0 ? undefined : 'ready' };
+  }));
+  const routeMarkers = $derived<Marker[]>(stops.map((s, i) => ({ id: s.mitraId, lat: s.mitra.lat, lng: s.mitra.lng, title: s.mitra.name, text: String(i + 1), tone: s.status === 'Menunggu' ? 'ready' : 'done' })));
+
+  const nav = $derived<NavItem[]>([
+    { page: 'Ringkasan', icon: 'home', intro: 'Minyak yang sedang tersimpan di semua mitra Yogyakarta.' },
+    { page: 'Rute jemput', short: 'Rute', icon: 'truck', intro: 'Gabungkan titik yang berdekatan dalam sekali jalan.', badge: route ? 0 : ready.length },
+    { page: 'Batch', icon: 'box', intro: 'Minyak di gudang, terpisah per kelas dan tercatat asalnya.', badge: inStore.length },
+    { page: 'Mitra', icon: 'store', intro: 'Isi jeriken di setiap titik titip.' },
+    { page: 'Laporan', icon: 'chart', intro: 'Volume, pembayaran, dan perkiraan margin.' }
+  ]);
+
+  function toggle(id: number) {
+    const flip = (list: number[]) => list.includes(id) ? list.filter(x => x !== id) : [...list, id];
+    if (isReady(id)) removed = flip(removed);
+    else if (both(stockOf(id)) > 0) added = flip(added);
   }
 
-  function openDeposit(pointId?: number) {
-    if (pointId) selectedPoint = pointId;
-    formError = '';
-    showDeposit = true;
+  function start() {
+    startRoute(picked.map(m => m.id));
+    added = []; removed = [];
+    notify('Rute dimulai. Mitra melihat kurir sedang di jalan.');
   }
 
-  function saveDeposit(event: SubmitEvent) {
-    event.preventDefault();
-    if (!contributor.trim()) { formError = 'Isi nama penyetor dulu.'; return; }
-    if (!liters || liters <= 0) { formError = 'Jumlah liter harus lebih dari 0.'; return; }
-    addDeposit({ pointId: selectedPoint, contributor: contributor.trim(), liters: Number(liters), category });
-    contributor = ''; liters = 1; showDeposit = false;
-    notify('Setoran berhasil dicatat.');
+  function finish() {
+    const made = finishRoute();
+    notify(made.length ? `Batch ${made.map(b => b.code).join(' dan ')} terbentuk.` : 'Rute ditutup tanpa minyak.');
+    if (made.length) active = 'Batch';
   }
 
-  function requestPickup(point: CollectionPoint) {
-    if (point.stock <= 0) { notify('Stok titik ini masih kosong.'); return; }
-    if (hasOpenPickup(point)) { notify('Masih ada permintaan penjemputan aktif untuk titik ini.'); return; }
-    addPickup(point.id);
-    notify('Permintaan penjemputan dibuat.');
-  }
-
-  function advancePickup(pickup: Pickup) {
-    if (pickup.status === 'Menunggu') {
-      updatePickup(pickup.id, 'Dijadwalkan');
-      notify('Penjemputan dijadwalkan.');
-    } else {
-      updatePickup(pickup.id, 'Selesai');
-      notify('Penjemputan selesai. Stok titik diperbarui.');
-    }
-  }
-
-  function reset() {
-    if (confirm('Kembalikan seluruh data demo ke kondisi awal?')) {
-      resetDemo();
-      notify('Data demo direset.');
-    }
-  }
-
-  // Sementara: tautan Google Maps dipasang setelah lokasi tiap titik tersedia.
-  function openMap(name: string) {
-    notify(`Lokasi ${name} di Google Maps segera hadir.`);
-  }
-
-  function accept(id: number) {
-    scheduleOffer(id);
-    notify('Setoran diterima dan dijadwalkan.');
-  }
-
-  function finish(id: number, pointId: number) {
-    completeOffer(id, pointId);
-    notify('Minyak diterima. Stok titik bertambah.');
+  function ship(batch: Batch) {
+    shipBatch(batch.id);
+    notify(`Batch ${batch.code} ditandai terkirim.`);
   }
 </script>
 
-<svelte:head><title>{active} | Jelantara</title></svelte:head>
-
-{#snippet brand()}
-  <div class="brand"><Logo /><strong>Jelantara</strong></div>
-{/snippet}
-
-{#snippet demoNote()}
-  <div class="demo-note">
-    <p><b>Mode demo.</b> Data hanya tersimpan di browser ini dan belum terhubung ke mitra pengumpul.</p>
-    <button onclick={reset}>Reset data demo</button><br />
-    <button onclick={logout}>Ganti pengguna</button>
-  </div>
-{/snippet}
-
-{#snippet mapButton(name: string)}
-  <button class="map-btn" title="Lihat lokasi" aria-label="Lihat lokasi {name} di Google Maps" onclick={() => openMap(name)}><MapPin /></button>
-{/snippet}
-
-{#snippet pickupRow(p: Pickup)}
-  <li class="pickup">
-    {@render mapButton(p.pointName)}
-    <div class="row-main"><b>{p.pointName}</b><small>Diajukan {fmtDate(p.date)}</small></div>
-    <strong class="volume">{fmt(p.liters)} L</strong>
-    <Steps status={p.status} />
-    {#if p.status !== 'Selesai'}
-      <button class="btn line" onclick={() => advancePickup(p)}>{p.status === 'Menunggu' ? 'Jadwalkan' : 'Tandai selesai'}</button>
-    {/if}
-  </li>
-{/snippet}
-
-<aside class="sidebar">
-  {@render brand()}
-  <nav aria-label="Menu utama">
-    {#each nav as item}
-      <button aria-current={active === item.page ? 'page' : undefined} onclick={() => go(item.page)}><Icon name={item.icon} />{item.page}{#if item.page === 'Setoran' && newOffers}<span class="badge" aria-label="{newOffers} setoran baru">{newOffers}</span>{/if}</button>
-    {/each}
-  </nav>
-  {@render demoNote()}
-</aside>
-
-<div class="mobile-top">{@render brand()}<span class="tag warn">Demo</span></div>
-
-<main>
-  <header class="page-head">
-    <div><h1>{active}</h1><p>{current.intro}</p></div>
-    <button class="btn" onclick={() => openDeposit()}><Icon name="plus" />Catat setoran</button>
-  </header>
-
+<Shell {nav} bind:active who="Pengepul" tone="pengepul">
   {#if active === 'Ringkasan'}
-    {#if newOffers}
-      <div class="incoming"><p><b>{newOffers} setoran baru</b> dari warga dan UMKM menunggu diterima.</p><button class="btn" onclick={() => go('Setoran')}>Lihat setoran</button></div>
-    {/if}
-    <section class="hero">
+    <section class="hero map-hero">
       <div class="hero-text">
-        <h2>Stok terkumpul</h2>
-        <p class="hero-number">{fmt(totalLiters)} <span>liter</span></p>
-        <p>
-          {#if fullPoints}
-            {fullPoints} dari {points.length} titik sudah mencapai batas jemput {PICKUP_THRESHOLD} liter.
-          {:else}
-            Belum ada titik yang mencapai batas jemput {PICKUP_THRESHOLD} liter.
-          {/if}
-        </p>
-        <button class="btn dark" onclick={() => go('Titik Pengumpulan')}>Lihat semua titik</button>
+        <h2>Stok di mitra</h2>
+        <p class="hero-number">{fmt(held)} <span>liter</span></p>
+        {#if route}
+          <p>Rute {route.code} sedang berjalan, {stops.filter(s => s.status !== 'Menunggu').length} dari {stops.length} titik selesai.</p>
+          <button class="btn dark" onclick={() => active = 'Rute jemput'}>Lanjutkan rute</button>
+        {:else}
+          <p>{ready.length ? `${ready.length} dari ${mitras.length} mitra siap dijemput.` : 'Belum ada mitra yang siap dijemput.'}</p>
+          <button class="btn dark" onclick={() => active = 'Rute jemput'}>Susun rute jemput</button>
+        {/if}
       </div>
-      <div class="hero-cans">
-        <ul>
-          {#each points as point}
-            <li>
-              <Jerrycan stock={point.stock} label="Stok {point.name}: {fmt(point.stock)} liter" />
-              <strong>{fmt(point.stock)} L</strong><span>{point.name}</span>
-            </li>
+      <div>
+        <MapView label="Peta stok mitra di Yogyakarta" markers={overview} fit={core} {selected} onselect={(id) => selected = id} />
+        <p class="hint">{#if selected}<b>{mitraOf(selected).name}</b>: A {fmt(stockOf(selected).A)} L, B {fmt(stockOf(selected).B)} L.{:else}Angka di pin adalah liter, kuning berarti siap dijemput. Perkecil peta untuk melihat Kulon Progo dan Gunungkidul.{/if}</p>
+      </div>
+    </section>
+    <dl class="figures">
+      <div><dt>Mitra aktif</dt><dd>{mitras.length} <span>titik</span></dd></div>
+      <div><dt>Sudah dijemput</dt><dd>{fmt(both(collected))} <span>liter</span></dd></div>
+      <div><dt>Batch di gudang</dt><dd>{inStore.length} <span>batch</span></dd></div>
+    </dl>
+    <section class="panel">
+      <div class="panel-head"><h2>Siap dijemput</h2><button class="link" onclick={() => active = 'Rute jemput'}>Susun rute</button></div>
+      {#if ready.length}
+        <ul class="rows">
+          {#each ready as m (m.id)}
+            <li><span class="row-icon"><Icon name="store" /></span><div class="row-main"><b>{m.name}</b><small>{m.area}</small></div><strong class="volume">{fmt(both(stockOf(m.id)))} L</strong></li>
           {/each}
         </ul>
-        <p class="hint">Garis putus-putus menandai batas jemput {PICKUP_THRESHOLD} liter.</p>
-      </div>
+      {:else}<p class="empty">Mitra muncul di sini saat jerikennya mencapai {AUTO_PICKUP} liter atau saat mereka meminta dijemput.</p>{/if}
     </section>
 
-    <dl class="figures">
-      <div><dt>Setoran tercatat</dt><dd>{fmt(totalDeposits)} <span>liter</span></dd></div>
-      <div><dt>Titik pengumpulan</dt><dd>{points.length} <span>titik</span></dd></div>
-      <div><dt>Penjemputan aktif</dt><dd>{openPickups.length} <span>permintaan</span></dd></div>
-    </dl>
-
-    <div class="two-col">
-      <section class="panel">
-        <div class="panel-head"><h2>Penjemputan aktif</h2><button class="link" onclick={() => go('Penjemputan')}>Lihat semua</button></div>
-        {#if openPickups.length}
-          <ul class="rows">{#each openPickups.slice(0, 3) as p (p.id)}{@render pickupRow(p)}{/each}</ul>
-        {:else}
-          <p class="empty">Tidak ada penjemputan yang berjalan. Ajukan dari halaman Titik Pengumpulan.</p>
-        {/if}
-      </section>
-      <section class="panel">
-        <div class="panel-head"><h2>Setoran terbaru</h2><button class="link" onclick={() => go('Setoran')}>Lihat semua</button></div>
-        {#if deposits.length}
-          <ul class="rows">
-            {#each deposits.slice(0, 5) as d (d.id)}
-              <li>
-                <span class="row-icon"><Icon name="drop" /></span>
-                <div class="row-main"><b>{d.contributor}</b><small>{d.pointName}, {d.category}</small></div>
-                <strong class="volume">+{fmt(d.liters)} L</strong>
+  {:else if active === 'Rute jemput'}
+    {#if route}
+      <div class="route">
+        <section class="panel">
+          <div class="panel-head"><h2>Rute {route.code}</h2><b>sekitar {fmt(routeLength(stops.map(s => s.mitra)))} km</b></div>
+          <ol class="stops">
+            {#each stops as s, i (s.mitraId)}
+              <li class:finished={s.status !== 'Menunggu'}>
+                <span class="stop-no">{i + 1}</span>
+                <div class="row-main"><b>{s.mitra.name}</b><small>{s.mitra.area}</small>
+                  <small>{#if s.status === 'Selesai'}{fmt(both(s.liters!))} L, dibayar {rupiah(s.payment!.total)}{:else if s.status === 'Dilewati'}Dilewati{:else}Tercatat {fmt(both(stockOf(s.mitraId)))} L{/if}</small>
+                </div>
+                {#if s.mitraId === next?.mitraId}
+                  <div class="stop-actions">
+                    <button class="btn" onclick={() => weighing = s.mitraId}>Timbang dan bayar</button>
+                    <a class="btn line" href={directionsUrl(s.mitra)} target="_blank" rel="noopener noreferrer"><MapPin />Arah</a>
+                    <button class="link danger" onclick={() => skipStop(s.mitraId)}>Lewati titik</button>
+                  </div>
+                {/if}
               </li>
             {/each}
+          </ol>
+          {#if next}
+            <a class="btn line wide-btn" href={routeUrl(stops.map(s => s.mitra))} target="_blank" rel="noopener noreferrer"><MapPin />Buka rute di Google Maps</a>
+          {:else}
+            <button class="btn big wide-btn" onclick={finish}>Tutup rute dan buat batch</button>
+          {/if}
+        </section>
+        <MapView label="Peta rute {route.code}" markers={routeMarkers} me={{ ...depot, title: 'Gudang pengepul' }} line={[depot, ...stops.map(s => s.mitra), depot]} />
+      </div>
+    {:else}
+      <div class="route">
+        <section class="panel">
+          <h2 class="section-title">Pilih titik yang dijemput</h2>
+          <ul class="pick-list">
+            {#each [...stocks].sort((a, b) => Number(b.ready) - Number(a.ready) || both(b.stock) - both(a.stock)) as m (m.id)}
+              <li><label><input type="checkbox" disabled={!both(m.stock)} checked={picked.some(p => p.id === m.id)} onchange={() => toggle(m.id)} /><span class="row-main"><b>{m.name}</b><small>{m.area}</small></span><span class="pick-end"><b>{fmt(both(m.stock))} L</b>{#if m.ready}<span class="tag warn">Siap jemput</span>{/if}</span></label></li>
+            {/each}
           </ul>
-        {:else}
-          <p class="empty">Belum ada setoran. Catat setoran pertama lewat tombol di atas.</p>
-        {/if}
-      </section>
+        </section>
+        <div class="route-side">
+          <MapView label="Peta rencana rute" markers={planMarkers} me={{ ...depot, title: 'Gudang pengepul' }} line={plan.length ? [depot, ...plan, depot] : undefined} onselect={toggle} />
+          <section class="plan">
+            {#if plan.length}
+              <dl>
+                <div><dt>Titik</dt><dd>{plan.length}</dd></div>
+                <div><dt>Volume</dt><dd>{fmt(planLiters)} L</dd></div>
+                <div><dt>Jarak</dt><dd>{fmt(routeLength(plan))} km</dd></div>
+                <div><dt>Uang dibawa</dt><dd>{rupiah(planPay)}</dd></div>
+              </dl>
+              <button class="btn dark big" onclick={start}>Mulai rute</button>
+            {:else}<p>Pilih minimal satu titik dari daftar atau peta.</p>{/if}
+          </section>
+          <p class="hint-left">Garis dan jarak dihitung lurus antar titik, jadi jarak di jalan lebih jauh. Bulatan abu-abu adalah gudang contoh.</p>
+        </div>
+      </div>
+    {/if}
+
+  {:else if active === 'Batch'}
+    <div class="batches">
+      {#each db.batches as b (b.id)}
+        <article class="batch">
+          <header><span class="grade-chip grade-{b.grade}">{b.grade}</span><div><h2>{b.code}</h2><small>{fmtDate(b.date)}, rute {db.routes.find(r => r.id === b.routeId)?.code}</small></div><span class="tag" class:warn={b.status === 'Di gudang'}>{b.status}</span></header>
+          <p class="batch-volume">{fmt(b.liters)} <span>liter, sekitar {kg(b.liters)} kg</span></p>
+          <p>Tujuan: <b>{gradeOf(b.grade).goes}</b></p>
+          <ul class="origins">
+            {#each b.origins as o}<li><span>{mitraOf(o.mitraId).name}</span><i style:width="{(o.liters / b.liters) * 100}%"></i><b>{fmt(o.liters)} L</b></li>{/each}
+          </ul>
+          {#if b.status === 'Di gudang'}<button class="btn" onclick={() => ship(b)}>Tandai terkirim</button>{/if}
+        </article>
+      {:else}<p class="empty">Belum ada batch. Batch terbentuk saat rute ditutup.</p>{/each}
     </div>
 
-  {:else if active === 'Setoran'}
-    <section>
-      <div class="panel-head"><h2>Masuk dari warga dan UMKM</h2></div>
-      {#if openOffers.length}
-        <div class="offers">
-          {#each openOffers as offer (offer.id)}
-            <OfferCard {offer} showOwner>
-              {#snippet actions()}
-                {#if offer.status === 'Menunggu'}
-                  <button class="btn" onclick={() => accept(offer.id)}>Terima dan jadwalkan</button>
-                {:else}
-                  {#if offer.method === 'Dijemput'}
-                    <label>Simpan ke titik
-                      <select value={targets[offer.id] ?? points[0].id} onchange={(e) => targets[offer.id] = Number(e.currentTarget.value)}>
-                        {#each points as p}<option value={p.id}>{p.name}</option>{/each}
-                      </select>
-                    </label>
-                  {/if}
-                  <button class="btn" onclick={() => finish(offer.id, offer.pointId ?? targets[offer.id] ?? points[0].id)}>Minyak diterima</button>
-                {/if}
-              {/snippet}
-            </OfferCard>
-          {/each}
-        </div>
-      {:else}
-        <p class="empty">Tidak ada setoran yang menunggu.</p>
-      {/if}
-    </section>
-    <section class="panel">
-      <div class="panel-head"><h2>Riwayat setoran</h2></div>
-      {#if deposits.length}
-        <table>
-          <thead><tr><th>Penyetor</th><th>Tanggal</th><th>Titik pengumpulan</th><th>Kategori</th><th class="num">Volume</th></tr></thead>
-          <tbody>
-            {#each deposits as d (d.id)}
-              <tr>
-                <td><b>{d.contributor}</b></td>
-                <td data-label="Tanggal">{fmtDate(d.date)}</td>
-                <td data-label="Titik">{d.pointName}</td>
-                <td data-label="Kategori"><span class="tag" class:warn={d.category === 'UMKM'}>{d.category}</span></td>
-                <td class="num" data-label="Volume"><b>{fmt(d.liters)} L</b></td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      {:else}
-        <p class="empty">Belum ada data setoran.</p>
-      {/if}
-    </section>
-
-  {:else if active === 'Titik Pengumpulan'}
-    <label class="search"><Icon name="search" /><input type="search" aria-label="Cari titik" placeholder="Cari nama titik atau wilayah" bind:value={search} /></label>
+  {:else if active === 'Mitra'}
+    <label class="search"><Icon name="search" /><input type="search" aria-label="Cari mitra" placeholder="Cari nama atau daerah" bind:value={search} /></label>
     <div class="point-grid">
-      {#each filteredPoints as point (point.id)}
+      {#each found as m (m.id)}
         <article class="point">
-          <div class="point-art"><Jerrycan stock={point.stock} label="Jerigen berisi {fmt(point.stock)} liter" /></div>
+          <div class="point-art duo">{#each ['A', 'B'] as const as g}<div><Jerrycan grade={g} stock={m.stock[g]} label="Jeriken kelas {g}: {fmt(m.stock[g])} liter" /><b>{g}: {fmt(m.stock[g])} L</b></div>{/each}</div>
           <div class="point-body">
-            <span class="tag" class:warn={needsPickup(point)}>{needsPickup(point) ? 'Perlu dijemput' : 'Aktif'}</span>
+            <span class="tag" class:warn={m.ready}>{m.ready ? 'Siap dijemput' : 'Mengumpulkan'}</span>
             <div class="point-title">
-              <div><h2>{point.name}</h2><p>{point.area}, {point.partner}</p></div>
-              {@render mapButton(point.name)}
+              <div><h2>{m.name}</h2><p>{m.kind}, {m.area}</p><p>Buka {m.hours}</p></div>
+              <a class="map-btn" href={directionsUrl(m)} target="_blank" rel="noopener noreferrer" aria-label="Arah ke {m.name} di Google Maps"><MapPin /></a>
             </div>
-            <p class="point-stock">{fmt(point.stock)} <span>liter</span></p>
-            {#if hasOpenPickup(point)}
-              <button class="btn line" onclick={() => go('Penjemputan')}>Lihat penjemputan</button>
-            {:else}
-              <button class="btn" onclick={() => requestPickup(point)}>Ajukan penjemputan</button>
-            {/if}
-            <button class="btn line" onclick={() => openDeposit(point.id)}>Catat setoran di sini</button>
           </div>
         </article>
       {/each}
     </div>
-    {#if filteredPoints.length === 0}<p class="empty">Tidak ada titik yang cocok dengan “{search}”.</p>{/if}
-
-  {:else if active === 'Penjemputan'}
-    <section class="panel">
-      {#if pickups.length}
-        <ul class="rows wide">{#each pickups as p (p.id)}{@render pickupRow(p)}{/each}</ul>
-      {:else}
-        <p class="empty">Belum ada permintaan penjemputan.</p>
-      {/if}
-    </section>
+    {#if !found.length}<p class="empty">Tidak ada mitra yang cocok dengan “{search}”.</p>{/if}
 
   {:else}
     <dl class="figures filled">
-      <div><dt>Setoran tercatat</dt><dd>{fmt(totalDeposits)} <span>liter</span></dd></div>
-      <div><dt>Stok di titik</dt><dd>{fmt(totalLiters)} <span>liter</span></dd></div>
-      <div><dt>Penjemputan selesai</dt><dd>{donePickups} <span>kali</span></dd></div>
+      <div><dt>Kelas A terkumpul</dt><dd>{fmt(collected.A)} <span>liter</span></dd></div>
+      <div><dt>Kelas B terkumpul</dt><dd>{fmt(collected.B)} <span>liter</span></dd></div>
+      <div><dt>Penjemputan</dt><dd>{visits.length} <span>kunjungan</span></dd></div>
     </dl>
+    <div class="two-col">
+      <section class="panel">
+        <h2>Perkiraan margin</h2>
+        <dl class="bill">
+          <div><dt>Nilai jual A ({rupiah(price.A.sell)}/L)</dt><dd>{rupiah(collected.A * price.A.sell)}</dd></div>
+          <div><dt>Nilai jual B ({rupiah(price.B.sell)}/L)</dt><dd>{rupiah(collected.B * price.B.sell)}</dd></div>
+          <div><dt>Dibayar ke mitra</dt><dd>{rupiah(-paid)}</dd></div>
+          <div><dt>Angkut ({rupiah(TRANSPORT)}/L)</dt><dd>{rupiah(-transport)}</dd></div>
+          <div class="sum"><dt>Margin</dt><dd>{rupiah(sales - paid - transport)}</dd></div>
+        </dl>
+        <p class="hint-left">Harga A mengikuti pitch deck, harga B masih contoh. Gaji kurir belum dihitung.</p>
+      </section>
+      <section class="panel">
+        <h2>Riwayat rute</h2>
+        <ul class="rows">
+          {#each db.routes as r (r.id)}
+            <li><span class="row-icon"><Icon name="truck" /></span><div class="row-main"><b>{r.code}</b><small>{fmtDate(r.date)}, {r.stops.length} titik</small></div><strong class="volume">{fmt(r.stops.reduce((sum, s) => sum + (s.liters ? both(s.liters) : 0), 0))} L</strong></li>
+          {/each}
+        </ul>
+      </section>
+    </div>
     <section class="panel">
-      <div class="panel-head"><h2>Rekap per titik</h2><button class="btn line" onclick={() => window.print()}><Icon name="print" />Cetak laporan</button></div>
+      <div class="panel-head"><h2>Rekap per mitra</h2><button class="btn line" onclick={() => window.print()}><Icon name="print" />Cetak laporan</button></div>
       <table>
-        <thead><tr><th>Nama titik</th><th>Wilayah</th><th class="num">Total setoran</th><th class="num">Stok saat ini</th></tr></thead>
+        <thead><tr><th>Mitra</th><th>Daerah</th><th class="num">Dijemput</th><th class="num">Dibayar</th><th class="num">Stok sekarang</th></tr></thead>
         <tbody>
-          {#each report as p (p.id)}
-            <tr>
-              <td><b>{p.name}</b></td>
-              <td data-label="Wilayah">{p.area}</td>
-              <td class="num" data-label="Total setoran">{fmt(p.total)} L</td>
-              <td class="num" data-label="Stok saat ini"><b>{fmt(p.stock)} L</b></td>
-            </tr>
+          {#each perMitra as m (m.id)}
+            <tr><td><b>{m.name}</b></td><td data-label="Daerah">{m.area}</td><td class="num" data-label="Dijemput">{fmt(m.liters)} L</td><td class="num" data-label="Dibayar">{rupiah(m.paid)}</td><td class="num" data-label="Stok sekarang"><b>{fmt(both(m.stock))} L</b></td></tr>
           {/each}
         </tbody>
       </table>
     </section>
   {/if}
+</Shell>
 
-  <footer>{@render demoNote()}<p>© 2026 Jelantara. Prototipe hackathon.</p></footer>
-</main>
-
-<nav class="bottom-nav" aria-label="Menu utama">
-  {#each nav as item}
-    <button aria-current={active === item.page ? 'page' : undefined} onclick={() => go(item.page)}><Icon name={item.icon} />{item.short}{#if item.page === 'Setoran' && newOffers}<span class="badge" aria-label="{newOffers} setoran baru">{newOffers}</span>{/if}</button>
-  {/each}
-</nav>
-
-{#if showDeposit}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <dialog use:modal aria-labelledby="deposit-title" onclose={() => showDeposit = false} onclick={(e) => { if (e.target === e.currentTarget) showDeposit = false; }}>
-    <form novalidate onsubmit={saveDeposit}>
-      <div class="panel-head">
-        <h2 id="deposit-title">Catat setoran</h2>
-        <button type="button" class="close" aria-label="Tutup" onclick={() => showDeposit = false}><Icon name="close" /></button>
-      </div>
-      <fieldset class="choice">
-        <legend>Setoran dari</legend>
-        <label><input type="radio" value="Rumah tangga" bind:group={category} /><span>Rumah tangga</span></label>
-        <label><input type="radio" value="UMKM" bind:group={category} /><span>UMKM</span></label>
-      </fieldset>
-      <label>Nama penyetor
-        <input bind:value={contributor} autocomplete="off" placeholder={category === 'UMKM' ? 'Contoh: Warung Berkah' : 'Contoh: Ibu Rina'} />
-      </label>
-      <label>Titik pengumpulan
-        <select bind:value={selectedPoint}>
-          {#each points as p}<option value={p.id}>{p.name}, {p.area}</option>{/each}
-        </select>
-      </label>
-      <label>Volume (liter)
-        <input type="number" inputmode="decimal" min="0.1" step="0.1" bind:value={liters} />
-      </label>
-      {#if formError}<p class="form-error" role="alert">{formError}</p>{/if}
-      <div class="form-actions">
-        <button type="button" class="btn line" onclick={() => showDeposit = false}>Batal</button>
-        <button class="btn">Simpan setoran</button>
-      </div>
-    </form>
-  </dialog>
-{/if}
-
+{#if weighing}<WeighDialog mitraId={weighing} onclose={() => weighing = undefined} />{/if}

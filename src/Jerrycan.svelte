@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { PICKUP_THRESHOLD } from './store.svelte';
+  import type { Grade } from './types';
+  import { AUTO_PICKUP, JERRYCAN } from './pricing';
 
-  let { stock, label, full = 60, limitLine = true }: { stock: number; label: string; full?: number; limitLine?: boolean } = $props();
+  let { stock, label, full = JERRYCAN, limitLine = true, grade = 'A' }: { stock: number; label: string; full?: number; limitLine?: boolean; grade?: Grade } = $props();
 
   // full: jumlah liter saat jerigen digambar penuh.
   const TOP = 46;
@@ -9,7 +10,7 @@
   const uid = $props.id();
   const yFor = (liters: number) => BOTTOM - Math.min(liters / full, 1) * (BOTTOM - TOP);
   const level = $derived(yFor(stock));
-  const limit = $derived(yFor(PICKUP_THRESHOLD));
+  const limit = $derived(yFor(AUTO_PICKUP));
   const body = 'M14 58Q14 44 26 41L34 39H98Q112 39 112 54V140Q112 152 100 152H26Q14 152 14 140Z';
 </script>
 
@@ -17,7 +18,7 @@
   <defs>
     <clipPath id="{uid}-clip"><path d={body} /></clipPath>
     <linearGradient id="{uid}-oil" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f7b516" /><stop offset="1" stop-color="#d97f06" />
+      <stop offset="0" stop-color={grade === 'B' ? '#7d4a1c' : '#f7b516'} /><stop offset="1" stop-color={grade === 'B' ? '#4a290e' : '#d97f06'} />
     </linearGradient>
   </defs>
   <ellipse cx="66" cy="153" rx="56" ry="6" fill="#0e3b2c" opacity=".16" />
@@ -29,7 +30,7 @@
   <g clip-path="url(#{uid}-clip)">
     <g class="oil" style="transform:translateY({level}px)">
       <rect width="126" height="160" fill="url(#{uid}-oil)" />
-      <rect width="126" height="5" fill="#ffdc73" />
+      <rect width="126" height="5" fill={grade === 'B' ? '#a36a34' : '#ffdc73'} />
     </g>
     <path d="M30 68L96 134M96 68L30 134" stroke="#0e3b2c" stroke-width="9" opacity=".07" stroke-linecap="round" />
     <rect x="97" y="36" width="18" height="120" fill="#0e3b2c" opacity=".12" />

@@ -1,266 +1,200 @@
+import type { Batch, Category, Deposit, Grade, Liters, Route, Stored, User } from './types';
+import { mitras, orderStops } from './geo';
+import { AUTO_PICKUP, paymentFor, voucherFor } from './pricing';
+import { seed } from './seed';
 
-import type { CollectionPoint, Deposit, Offer, Pickup, User } from './types';
+const KEY = 'jelantara-v2';
+type Data = { deposits: Deposit[]; routes: Route[]; batches: Batch[]; requests: number[] };
 
-// Tanggal lokal (bukan UTC), agar setoran pagi hari tidak tercatat sebagai kemarin.
-const today = () => new Date().toLocaleDateString('sv-SE');
-
-/** Stok (liter) saat sebuah titik dianggap perlu dijemput. */
-export const PICKUP_THRESHOLD = 25;
-
-const starterPoints: CollectionPoint[] = [
-  {
-    id: 1,
-    name: 'Titik Komunitas Melati',
-    area: 'Sleman',
-    partner: 'Mitra komunitas',
-    stock: 42,
-    status: 'Perlu dijemput'
-  },
-  {
-    id: 2,
-    name: 'Warung Berkah',
-    area: 'Depok',
-    partner: 'UMKM kuliner',
-    stock: 28,
-    status: 'Perlu dijemput'
-  },
-  {
-    id: 3,
-    name: 'Pos Komunitas Sejahtera',
-    area: 'Gamping',
-    partner: 'Mitra komunitas',
-    stock: 16,
-    status: 'Aktif'
-  }
-];
-
-const starterDeposits: Deposit[] = [
-  {
-    id: 101,
-    date: today(),
-    pointId: 1,
-    pointName: 'Titik Komunitas Melati',
-    contributor: 'Warga sekitar',
-    liters: 12,
-    category: 'Rumah tangga'
-  },
-  {
-    id: 102,
-    date: today(),
-    pointId: 2,
-    pointName: 'Warung Berkah',
-    contributor: 'Warung Berkah',
-    liters: 8,
-    category: 'UMKM'
-  },
-  {
-    id: 103,
-    date: today(),
-    pointId: 3,
-    pointName: 'Pos Komunitas Sejahtera',
-    contributor: 'Ibu Rina',
-    liters: 5,
-    category: 'Rumah tangga'
-  }
-];
-
-// Koordinat contoh: pusat wilayah, bukan alamat orang sungguhan.
-const starterOffers: Offer[] = [
-  {
-    id: 301, date: today(), contributor: 'Ibu Rina', category: 'Rumah tangga', liters: 3, quality: 'Jernih',
-    method: 'Dijemput', location: { lat: -7.7162, lng: 110.3556 }, address: 'Sleman, rumah pagar hijau',
-    note: 'Sudah disaring, pakai botol 1,5 liter.', status: 'Menunggu'
-  },
-  {
-    id: 302, date: today(), contributor: 'Warung Berkah', category: 'UMKM', liters: 10, quality: 'Keruh',
-    method: 'Dijemput', location: { lat: -7.7606, lng: 110.3998 }, address: 'Depok, samping pasar',
-    note: '', status: 'Dijadwalkan'
-  },
-  {
-    id: 303, date: today(), contributor: 'Ibu Rina', category: 'Rumah tangga', liters: 5, quality: 'Jernih',
-    method: 'Diantar', pointId: 3, address: '', note: '', status: 'Selesai'
-  },
-  {
-    id: 304, date: today(), contributor: 'Warung Berkah', category: 'UMKM', liters: 8, quality: 'Keruh',
-    method: 'Diantar', pointId: 2, address: '', note: '', status: 'Selesai'
-  }
-];
-
-function read<T>(key: string, fallback: T): T {
-  if (typeof localStorage === 'undefined') return fallback;
-
+function load(): Data {
   try {
-    const value = localStorage.getItem(key);
-    return value ? (JSON.parse(value) as T) : fallback;
-  } catch {
-    return fallback;
-  }
+    const saved = localStorage.getItem(KEY);
+    if (saved) return JSON.parse(saved);
+  } catch { /* data rusak: mulai dari contoh */ }
+  return seed();
 }
 
-export const points = $state<CollectionPoint[]>(
-  read('tj-points', starterPoints)
-);
+export const db = $state<Data>(load());
+const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 
-export const deposits = $state<Deposit[]>(
-  read('tj-deposits', starterDeposits)
-);
+// Perubahan di tab lain langsung tampil di tab ini.
+window.addEventListener('storage', (event) => {
+  if (event.key === KEY && event.newValue) Object.assign(db, JSON.parse(event.newValue));
+});
 
-export const pickups = $state<Pickup[]>(
-  read('tj-pickups', [
-    {
-      id: 201,
-      pointId: 2,
-      pointName: 'Warung Berkah',
-      liters: 28,
-      date: today(),
-      status: 'Menunggu'
-    }
-  ])
-);
-
-export const offers = $state<Offer[]>(read('tj-offers', starterOffers));
-
-// Pengguna disimpan per tab, jadi dua tab bisa dipakai sebagai dua pengguna saat demo.
-const savedUser = sessionStorage.getItem('tj-user');
+// Pengguna disimpan per tab, jadi tiap tab bisa dipakai sebagai peran berbeda saat demo.
+const savedUser = sessionStorage.getItem('jelantara-user');
 export const session = $state<{ user: User | null }>({ user: savedUser ? JSON.parse(savedUser) : null });
 
 export function login(user: User) {
   session.user = user;
-  sessionStorage.setItem('tj-user', JSON.stringify(user));
+  sessionStorage.setItem('jelantara-user', JSON.stringify(user));
 }
 
 export function logout() {
   session.user = null;
-  sessionStorage.removeItem('tj-user');
+  sessionStorage.removeItem('jelantara-user');
 }
 
-// Perubahan di tab lain langsung tampil di tab ini.
-window.addEventListener('storage', (event) => {
-  if (!event.newValue) return;
-  const lists: Record<string, unknown[]> = {
-    'tj-points': points, 'tj-deposits': deposits, 'tj-pickups': pickups, 'tj-offers': offers
-  };
-  const list = event.key ? lists[event.key] : undefined;
-  if (list) list.splice(0, list.length, ...JSON.parse(event.newValue));
-});
+// Tanggal lokal (bukan UTC), agar setoran pagi hari tidak tercatat sebagai kemarin.
+const today = () => new Date().toLocaleDateString('sv-SE');
+const newId = () => Math.max(Date.now(), ...db.deposits.map(d => d.id + 1), ...db.routes.map(r => r.id + 1), ...db.batches.map(b => b.id + 1));
 
-export function persist() {
-  localStorage.setItem('tj-offers', JSON.stringify(offers));
-  localStorage.setItem('tj-points', JSON.stringify(points));
-  localStorage.setItem('tj-deposits', JSON.stringify(deposits));
-  localStorage.setItem('tj-pickups', JSON.stringify(pickups));
+function voucherCode() {
+  const letters = 'ACDEFHJKLMNPRTUVWXY3479';
+  let code: string;
+  do {
+    code = `JL-${Array.from({ length: 4 }, () => letters[Math.floor(Math.random() * letters.length)]).join('')}`;
+  } while (db.deposits.some(d => d.voucher?.code === code));
+  return code;
 }
 
-export function addDeposit(
-  input: Omit<Deposit, 'id' | 'date' | 'pointName'>
-) {
-  const point = points.find((p) => p.id === input.pointId);
+/* Stok */
 
-  if (!point) return;
+export const heldBy = (mitraId: number) =>
+  db.deposits.filter(d => d.mitraId === mitraId && d.status === 'Diterima' && !d.routeId);
 
-  deposits.unshift({
-    ...input,
-    id: Date.now(),
-    date: today(),
-    pointName: point.name
-  });
-
-  point.stock += input.liters;
-  point.status = point.stock >= PICKUP_THRESHOLD ? 'Perlu dijemput' : 'Aktif';
-
-  persist();
+export function stockOf(mitraId: number): Liters {
+  const stock = { A: 0, B: 0 };
+  for (const d of heldBy(mitraId)) stock[d.grade as Stored] += d.liters;
+  return stock;
 }
 
-export function addPickup(pointId: number) {
-  const point = points.find((p) => p.id === pointId);
+export const activeRoute = () => db.routes.find(r => r.status === 'Berjalan');
+export const onRoute = (mitraId: number) => !!activeRoute()?.stops.some(s => s.mitraId === mitraId && s.status === 'Menunggu');
 
-  if (!point || point.stock <= 0) return;
-
-  pickups.unshift({
-    id: Date.now(),
-    pointId,
-    pointName: point.name,
-    liters: point.stock,
-    date: today(),
-    status: 'Menunggu'
-  });
-
-  point.status = 'Perlu dijemput';
-
-  persist();
+/** Siap dijemput: salah satu jeriken hampir penuh, atau mitra memintanya. */
+export function isReady(mitraId: number) {
+  const { A, B } = stockOf(mitraId);
+  return Math.max(A, B) >= AUTO_PICKUP || (db.requests.includes(mitraId) && A + B > 0);
 }
+export const readyMitras = () => mitras.filter(m => isReady(m.id) && !onRoute(m.id));
 
-export function updatePickup(
-  id: number,
-  status: 'Dijadwalkan' | 'Selesai'
-) {
-  const pickup = pickups.find((p) => p.id === id);
+/* Titipan */
 
-  if (!pickup) return;
+type NewDeposit = { mitraId: number; contributor: string; category: Category | 'Dapur mitra'; liters: number; grade: Grade; note?: string; photo?: string };
 
-  pickup.status = status;
-
-  if (status === 'Selesai') {
-    const point = points.find((p) => p.id === pickup.pointId);
-
-    if (point) {
-      point.stock = Math.max(0, point.stock - pickup.liters);
-      point.status = point.stock >= PICKUP_THRESHOLD ? 'Perlu dijemput' : 'Aktif';
-    }
-  }
-
-  persist();
-}
-
-/** Mengembalikan false bila penyimpanan browser penuh. */
-export function addOffer(input: Omit<Offer, 'id' | 'date' | 'status'>): boolean {
-  offers.unshift({ ...input, id: Date.now(), date: today(), status: 'Menunggu' });
+/** Titipan dari HP warga, menunggu diperiksa mitra. Null bila penyimpanan browser penuh. */
+export function addDeposit(input: NewDeposit): Deposit | null {
+  const id = newId();
+  const numbers = db.deposits.map(d => Number(d.code.slice(2)));
+  db.deposits.unshift({ note: '', ...input, id, code: `T-${Math.max(1000, ...numbers) + 1}`, date: today(), status: 'Menunggu' });
   try {
-    persist();
-    return true;
+    save();
+    return db.deposits[0];
   } catch {
-    offers.shift();
-    return false;
+    db.deposits.shift();
+    return null;
   }
 }
 
-export function cancelOffer(id: number) {
-  const index = offers.findIndex((o) => o.id === id && o.status === 'Menunggu');
+export function cancelDeposit(id: number) {
+  const index = db.deposits.findIndex(d => d.id === id && d.status === 'Menunggu');
   if (index < 0) return;
-  offers.splice(index, 1);
-  persist();
+  db.deposits.splice(index, 1);
+  save();
 }
 
-export function scheduleOffer(id: number) {
-  const offer = offers.find((o) => o.id === id);
-  if (!offer || offer.status !== 'Menunggu') return;
-  offer.status = 'Dijadwalkan';
-  persist();
+/** Mitra mengukur dan menentukan kelas. Kelas C ditolak; A dan B dari warga langsung dapat voucher. */
+export function checkDeposit(id: number, liters: number, grade: Grade, note?: string) {
+  const deposit = db.deposits.find(d => d.id === id);
+  if (!deposit || deposit.status !== 'Menunggu') return;
+  deposit.liters = liters;
+  deposit.grade = grade;
+  if (grade === 'C') {
+    deposit.status = 'Ditolak';
+    deposit.note = note || 'Ada air, oli, atau sampah.';
+  } else {
+    deposit.status = 'Diterima';
+    if (deposit.category !== 'Dapur mitra') deposit.voucher = { code: voucherCode(), amount: voucherFor(liters, grade), used: false };
+  }
+  save();
+  return deposit;
 }
 
-/** Minyak diterima: setoran tercatat dan stok titik bertambah. */
-export function completeOffer(id: number, pointId: number) {
-  const offer = offers.find((o) => o.id === id);
-  if (!offer || offer.status === 'Selesai') return;
-  offer.status = 'Selesai';
-  offer.pointId = pointId;
-  addDeposit({ pointId, contributor: offer.contributor, liters: offer.liters, category: offer.category });
+export function redeemVoucher(mitraId: number, code: string): Deposit | string {
+  const wanted = code.trim().toUpperCase().replace(/^(JL)?[\s-]*/, 'JL-');
+  const deposit = db.deposits.find(d => d.voucher?.code === wanted);
+  if (!deposit) return 'Kode voucher tidak ditemukan.';
+  if (deposit.mitraId !== mitraId) return 'Voucher ini berlaku di mitra lain.';
+  if (deposit.voucher!.used) return 'Voucher ini sudah pernah dipakai.';
+  deposit.voucher!.used = true;
+  save();
+  return deposit;
 }
+
+/* Penjemputan */
+
+export function requestPickup(mitraId: number) {
+  if (!db.requests.includes(mitraId)) db.requests.push(mitraId);
+  save();
+}
+
+export function startRoute(mitraIds: number[]) {
+  if (!mitraIds.length || activeRoute()) return;
+  db.routes.unshift({
+    id: newId(), code: `R-${String(db.routes.length + 1).padStart(2, '0')}`, date: today(), status: 'Berjalan',
+    stops: orderStops(mitraIds).map(m => ({ mitraId: m.id, status: 'Menunggu' }))
+  });
+  save();
+}
+
+export const estimate = (mitraId: number, actual?: Liters) => {
+  const recorded = stockOf(mitraId);
+  return paymentFor(heldBy(mitraId), recorded, actual ?? recorded);
+};
+
+/** Kurir menimbang ulang dan membayar; titipan di titik itu ikut rute. */
+export function completeStop(mitraId: number, liters: Liters) {
+  const route = activeRoute();
+  const stop = route?.stops.find(s => s.mitraId === mitraId && s.status === 'Menunggu');
+  if (!route || !stop) return;
+  stop.payment = estimate(mitraId, liters);
+  stop.liters = liters;
+  stop.status = 'Selesai';
+  for (const d of heldBy(mitraId)) d.routeId = route.id;
+  db.requests = db.requests.filter(id => id !== mitraId);
+  save();
+}
+
+export function skipStop(mitraId: number) {
+  const stop = activeRoute()?.stops.find(s => s.mitraId === mitraId && s.status === 'Menunggu');
+  if (!stop) return;
+  stop.status = 'Dilewati';
+  save();
+}
+
+/** Menutup rute dan membentuk satu batch per kelas, lengkap dengan asalnya. */
+export function finishRoute(): Batch[] {
+  const route = activeRoute();
+  if (!route || route.stops.some(s => s.status === 'Menunggu')) return [];
+  const date = today();
+  const made: Batch[] = [];
+  for (const grade of ['A', 'B'] as const) {
+    const origins = route.stops.map(s => ({ mitraId: s.mitraId, liters: s.liters?.[grade] ?? 0 })).filter(o => o.liters > 0);
+    if (!origins.length) continue;
+    const prefix = `JLT-${date.slice(2).replaceAll('-', '')}-${grade}`;
+    made.push({
+      id: newId() + made.length, code: prefix + (db.batches.filter(b => b.code.startsWith(prefix)).length + 1), date, routeId: route.id, grade, origins,
+      liters: origins.reduce((sum, o) => sum + o.liters, 0), status: 'Di gudang'
+    });
+  }
+  route.status = 'Selesai';
+  db.batches.unshift(...made);
+  save();
+  return made;
+}
+
+export function shipBatch(id: number) {
+  const batch = db.batches.find(b => b.id === id);
+  if (!batch) return;
+  batch.status = 'Terkirim';
+  save();
+}
+
+export const batchOf = (d: Deposit) => db.batches.find(b => b.routeId === d.routeId && b.grade === d.grade);
 
 export function resetDemo() {
-  offers.splice(0, offers.length, ...structuredClone(starterOffers));
-  points.splice(0, points.length, ...structuredClone(starterPoints));
-
-  deposits.splice(0, deposits.length, ...structuredClone(starterDeposits));
-
-  pickups.splice(0, pickups.length, {
-    id: 201,
-    pointId: 2,
-    pointName: 'Warung Berkah',
-    liters: 28,
-    date: today(),
-    status: 'Menunggu'
-  });
-
-  persist();
+  Object.assign(db, seed());
+  save();
 }

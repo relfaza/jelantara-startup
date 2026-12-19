@@ -1,0 +1,168 @@
+/* Peta, alur tiga peran, voucher, rute, dan batch. */
+.section-title { margin-bottom: 12px; }
+.tag.bad { background: #fde7e2; color: #8f2413; }
+.btn.reject { background: #a22d18; border-color: #a22d18; }
+a.btn { text-decoration: none; }
+a.btn svg { width: 14px; height: 20px; }
+.btn:disabled { cursor: not-allowed; }
+.mobile-who { max-width: 55%; font-size: 14px; font-weight: 700; text-align: right; }
+.sidebar .demo-note button { display: block; }
+
+/* Mitra memakai warna minyak, pengepul hijau tua */
+.mitra .sidebar, .mitra .mobile-top { background: var(--oil); color: var(--deep); }
+.mitra .sidebar nav button { color: var(--deep); }
+.mitra .sidebar nav button:hover { background: #0e3b2c1a; color: var(--deep); }
+.mitra .sidebar nav button[aria-current] { background: var(--deep); color: #fff; }
+.mitra .sidebar .demo-note, .mitra .sidebar .demo-note b, .mitra .sidebar .demo-note button { color: var(--deep); }
+
+/* Peta */
+.map { height: 100%; min-height: 420px; border: 1px solid var(--line); border-radius: 18px; background: #e8ece4; overflow: hidden; isolation: isolate; }
+.map.leaflet-container { font-family: inherit; }
+.map .leaflet-control-attribution { font-size: 11px; }
+.pin span { position: relative; z-index: 1; display: grid; place-items: center; width: 38px; height: 38px; border: 3px solid #fff; border-radius: 50%; background: var(--green); color: #fff; font-size: 14px; font-weight: 800; line-height: 1; box-shadow: 0 2px 6px #0006; }
+.pin span:empty::before { content: ''; width: 12px; height: 12px; border-radius: 0 50% 50% 50%; background: var(--oil); transform: rotate(45deg); }
+.pin::after { content: ''; position: absolute; left: 10px; top: 33px; width: 18px; height: 13px; background: #fff; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.pin.ready span { background: var(--oil); color: var(--deep); }
+.pin.ready span:empty::before { background: var(--deep); }
+.pin.done span { background: #5f6c65; }
+.pin.selected span { border-color: var(--deep); background: var(--oil); color: var(--deep); transform: scale(1.15); }
+.pin.selected span:empty::before { background: var(--deep); }
+.pin.selected::after { top: 36px; background: var(--deep); }
+.me { border: 4px solid #fff; border-radius: 50%; background: #2f6fde; box-shadow: 0 0 0 2px #2f6fde, 0 2px 8px #0006; }
+.pengepul .me { background: #55665d; box-shadow: 0 0 0 2px #55665d; }
+
+/* Cari mitra */
+.finder { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 20px; height: 620px; }
+.finder-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.finder-tools { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 10px; }
+.finder-tools .search { grid-column: 1 / -1; }
+.finder-tools .search input { max-width: none; }
+.finder-tools .btn { min-height: 48px; }
+.finder-list { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 18px; background: #fff; overflow-y: auto; }
+.finder-list > li + li { border-top: 1px solid var(--line); }
+.finder-list > li.selected { background: var(--oil-pale); }
+.finder-list > .empty { padding: 18px; }
+.finder-row { display: flex; justify-content: space-between; gap: 14px; width: 100%; padding: 14px 18px; border: 0; background: none; text-align: left; }
+.finder-row:focus-visible { outline-offset: -3px; }
+.km { font-size: 17px; font-weight: 800; white-space: nowrap; text-align: right; }
+.km i { display: block; color: var(--green); font-size: 13px; font-style: normal; font-weight: 700; }
+.finder-actions { display: flex; gap: 10px; padding: 0 18px 16px; }
+.finder-actions .btn:first-child { flex: 1; }
+.near { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+.near li { display: grid; align-content: start; padding: 20px; }
+.near li + li { border-left: 1px solid var(--line); }
+.near .km { margin-bottom: 4px; color: var(--green); font-size: 22px; text-align: left; }
+.near .btn { margin-top: 14px; }
+
+/* Voucher */
+.tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 16px; }
+.ticket { display: grid; grid-template-columns: 1fr auto; border-radius: 14px; background: var(--deep); color: #fff; }
+.ticket > div { display: grid; align-content: center; padding: 16px 20px; }
+.ticket small { color: #cfe0d6; }
+.ticket strong { color: var(--oil); font-size: 28px; font-weight: 800; line-height: 1.25; letter-spacing: -.03em; }
+.ticket .ticket-code { border-left: 2px dashed #ffffff66; }
+.ticket-code b { font-size: 19px; letter-spacing: .02em; white-space: nowrap; }
+.ticket.used { opacity: .7; }
+.estimate { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; padding: 16px 20px; border-radius: 14px; background: var(--oil-pale); }
+.estimate strong { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.estimate small { flex: 1 0 100%; color: var(--ink); }
+.rejected { padding: 12px 14px; border-radius: 10px; background: #fde7e2; color: #8f2413; font-size: 15px; }
+.offer .rejected { grid-column: 1 / -1; margin: 0; }
+form.redeem { grid-template-columns: minmax(0, 360px) auto; justify-content: start; align-items: end; gap: 12px; padding: 22px 24px; border-radius: 18px; background: var(--oil); }
+.redeem .btn { min-height: 48px; }
+.redeem .form-error { grid-column: 1 / -1; }
+
+/* Periksa dan timbang */
+.grade-chip { display: inline-grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 10px; font-size: 18px; font-weight: 800; }
+.grade-chip.grade-A { background: #e79a1c; color: #241300; }
+.grade-chip.grade-B { background: #5b3413; color: #fff; }
+.grade-chip.grade-C { background: #fde7e2; color: #8f2413; }
+td .grade-chip { width: 30px; height: 30px; border-radius: 8px; font-size: 15px; }
+.choice.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choice.three span { font-size: 14px; text-align: center; }
+.plain { margin: 0; padding: 0; border: 0; }
+.plain legend { padding: 0 0 7px; font-size: 15px; font-weight: 700; }
+dialog .stepper { margin-top: 0; }
+dialog .chips { margin: 0; }
+.done { display: grid; gap: 16px; padding: 26px 24px; }
+.done h2 { font-size: 26px; font-weight: 800; }
+.tips { padding-left: 20px; list-style: disc; }
+.weigh { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.weigh input { font-size: 20px; font-weight: 800; }
+.weigh small { font-weight: 500; }
+.bill { margin: 8px 0; }
+.bill div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); }
+.bill div:first-child { border-top: 0; }
+.bill dd { font-weight: 700; white-space: nowrap; }
+.bill .sum { border-top: 2px solid var(--ink); font-weight: 800; }
+.bill .sum dd { font-size: 20px; font-weight: 800; }
+.pickup-now { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 28px; padding: 24px; border-radius: 18px; background: var(--oil); }
+.pickup-now h2 { font-size: 26px; font-weight: 800; }
+.pickup-now .btn { margin-top: 12px; }
+.visit { display: grid; grid-template-columns: 1fr 1.4fr; gap: 24px; padding: 14px 0; border-top: 1px solid var(--line); }
+.hero-cans li { max-width: 190px; }
+
+/* Rute */
+.map-hero { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.map-hero .hero-number { font-size: clamp(56px, 6vw, 84px); white-space: nowrap; }
+.map-hero .map { height: 420px; border: 0; }
+.route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: start; gap: 20px; }
+.route .map { height: 460px; }
+.route-side { display: grid; gap: 16px; }
+.pick-list li { border-top: 1px solid var(--line); }
+.pick-list li:first-child { border-top: 0; }
+.pick-list label { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 8px 0; cursor: pointer; }
+.pick-list input { width: 24px; min-height: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--green); }
+.pick-end { display: grid; justify-items: end; gap: 2px; white-space: nowrap; }
+.plan { display: grid; gap: 18px; padding: 20px 24px; border-radius: 18px; background: var(--oil); }
+.plan dl { display: grid; grid-template-columns: repeat(4, auto); gap: 14px; }
+.plan dt { font-size: 14px; }
+.plan dd { font-size: 21px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+.stops > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.stop-no { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--oil); color: var(--deep); font-weight: 800; }
+.finished .stop-no { background: #5f6c65; color: #fff; }
+.stop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1 0 100%; padding-left: 48px; }
+.wide-btn { width: 100%; margin-top: 10px; }
+
+/* Batch dan mitra */
+.batches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 20px; align-items: start; }
+.batch { display: grid; gap: 12px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 18px; }
+.batch header { display: flex; align-items: center; gap: 14px; }
+.batch header div { flex: 1; }
+.batch-volume { font-size: 40px; font-weight: 800; line-height: 1.1; letter-spacing: -.04em; }
+.batch-volume span { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.origins li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 7px 0; font-size: 15px; }
+.origins i { grid-row: 2; grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--oil); }
+.origins b { grid-row: 1; grid-column: 2; }
+.point-art.duo { grid-template-columns: 1fr 1fr; gap: 14px; padding: 20px 24px 14px; text-align: center; }
+.point-art.duo .jerrycan { width: 100%; max-width: 110px; margin: 0 auto 4px; }
+
+@media (max-width: 1060px) {
+  .finder { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .finder .map { height: 340px; min-height: 0; }
+  .finder-list { max-height: 440px; }
+  .map-hero, .route { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .finder-side { display: contents; }
+  .finder { gap: 14px; }
+  .finder .map { order: 1; height: 320px; }
+  .finder-list { order: 2; max-height: none; }
+  .map-hero .map, .route .map { height: 320px; min-height: 0; }
+  .near { grid-template-columns: minmax(0, 1fr); }
+  .near li { grid-template-columns: 1fr auto; column-gap: 12px; padding: 16px; }
+  .near li > * { grid-column: 1; }
+  .near .km { grid-column: 2; grid-row: 1; margin: 0; font-size: 18px; }
+  .near .btn { grid-column: 1 / -1; margin-top: 10px; }
+  .near li + li { border-left: 0; border-top: 1px solid var(--line); }
+  .ticket > div { padding: 14px 16px; }
+  form.redeem { grid-template-columns: minmax(0, 1fr); }
+  .pickup-now, .visit { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .plan dl { grid-template-columns: 1fr 1fr; }
+  .stop-actions { padding-left: 0; }
+  .stop-actions .btn:first-child { flex: 1; }
+  .batch { padding: 18px 16px; }
+}
+@media print {
+  .map, .offers, .search { display: none; }
+}

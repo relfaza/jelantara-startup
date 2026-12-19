@@ -1,30 +1,26 @@
-import type { Quality } from './types';
+import type { Grade } from './types';
 
-export type QualityInfo = { id: Quality; look: string; advice: string; color: string; sediment: number };
+export type GradeInfo = { id: Grade; name: string; look: string; goes: string; advice: string; color: string };
 
-// Perkiraan awal yang bisa dilihat mata. Penilaian akhir tetap oleh pengepul.
-export const qualities: QualityInfo[] = [
+// Penyaringan awal yang hanya bisa dilihat mata, bukan uji laboratorium.
+export const grades: GradeInfo[] = [
   {
-    id: 'Jernih',
-    look: 'Kuning sampai cokelat muda, tembus cahaya, hampir tanpa remah.',
-    advice: 'Langsung simpan di wadah kering yang tertutup rapat.',
-    color: '#f2ab1d',
-    sediment: 0
+    id: 'A', name: 'Bagus', color: '#e79a1c',
+    look: 'Cokelat terang, jernih, tanpa air dan endapan.',
+    goes: 'Industri biodiesel dan bioavtur',
+    advice: 'Simpan di botol kering yang tertutup rapat, lalu titipkan.'
   },
   {
-    id: 'Keruh',
-    look: 'Cokelat, kurang tembus cahaya, ada remah atau endapan di dasar.',
-    advice: 'Diamkan dulu, lalu saring remahnya sebelum disetor.',
-    color: '#b0660f',
-    sediment: 5
+    id: 'B', name: 'Rendah', color: '#5b3413',
+    look: 'Gelap, keruh, bau tengik, sudah dipakai berulang kali.',
+    goes: 'Pengolah sabun cuci dan lilin',
+    advice: 'Tetap bisa dititipkan. Saring dulu, nilai vouchernya lebih kecil.'
   },
   {
-    id: 'Pekat',
-    look: 'Cokelat tua sampai hitam, kental, berbau tengik, endapan tebal.',
-    advice: 'Saring dan sertakan foto, supaya pengepul bisa menilai dulu.',
-    color: '#472a12',
-    sediment: 11
+    id: 'C', name: 'Ditolak', color: '#c08a3e',
+    look: 'Ada air, tercampur oli, atau ada sampah di dalamnya.',
+    goes: 'Tidak diterima',
+    advice: 'Jangan dituang ke saluran. Lain kali tunggu dingin, saring, dan pakai wadah kering.'
   }
 ];
-
-export const qualityOf = (id: Quality) => qualities.find(q => q.id === id)!;
+export const gradeOf = (id: Grade) => grades.find(g => g.id === id)!;

@@ -2,6 +2,7 @@
   import { session } from './store.svelte';
   import { toast } from './ui.svelte';
   import Login from './Login.svelte';
+  import Mitra from './Mitra.svelte';
   import Pengepul from './Pengepul.svelte';
   import Warga from './Warga.svelte';
 </script>
@@ -10,6 +11,8 @@
   <Login />
 {:else if session.user.role === 'pengepul'}
   <Pengepul />
+{:else if session.user.role === 'mitra'}
+  <Mitra mitraId={session.user.mitraId} />
 {:else}
   <Warga user={session.user} />
 {/if}
